@@ -22,36 +22,76 @@ import {
   Download,
   Share,
   Archive,
+  Save,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import ProtectedRoute from "@/components/protected-route"
-import { dataService, type Case } from "@/lib/data-service"
+import { dataService, type CaseDetails } from "@/lib/data-service"
+import { toast } from "sonner"
 
 export default function CaseDetailsPage() {
   const params = useParams()
+  console.log(params)
   const router = useRouter()
-  const [caseData, setCaseData] = useState<Case | null>(null)
+  const [caseData, setCaseData] = useState<CaseDetails | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState("overview")
+  const [showEditDialog, setShowEditDialog] = useState(false)
+  const [editFormData, setEditFormData] = useState({
+    title: "",
+    description: "",
+    court: "",
+    priority: "",
+    status: "",
+    case_number: "",
+    before_judge: "",
+    referred_by: "",
+    section_category: "",
+    under_acts: "",
+    under_sections: "",
+    fir_police_station: "",
+    fir_number: "",
+    fir_year: "",
+    is_affidavit_filed: "",
+    court_hall: "",
+    floor_no: "",
+    classification: "",
+    year: "",
+    date_of_filing: "",
+  })
+  const [editLoading, setEditLoading] = useState(false)
 
   useEffect(() => {
-    loadCaseData()
-  }, [params.id])
-
-  const loadCaseData = async () => {
-    try {
-      setLoading(true)
-      const data = await dataService.getCaseById(params.id as string)
-      setCaseData(data)
-    } catch (error) {
-      console.error("Error loading case data:", error)
-    } finally {
-      setLoading(false)
+    const loadCaseData = async () => {
+      try {
+        setLoading(true)
+        const data = await dataService.getCaseDetails(params.id as string)
+        setCaseData(data)
+      } catch (err: any) {
+        console.error("Error loading case data:", err)
+        setError(err.message || "Failed to load case details.")
+      } finally {
+        setLoading(false)
+      }
     }
-  }
+    loadCaseData()
+  }, [params.case_id])
 
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat("en-US", {
@@ -60,12 +100,18 @@ export default function CaseDetailsPage() {
     }).format(amount)
   }
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    })
+  const formatDate = (dateString: string | null | undefined) => {
+    if (!dateString || dateString === "N/A") return "N/A"
+    try {
+      return new Date(dateString).toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      })
+    } catch (e) {
+      console.error("Invalid date string:", dateString, e)
+      return "Invalid Date"
+    }
   }
 
   const getStatusColor = (status: string) => {
@@ -96,6 +142,62 @@ export default function CaseDetailsPage() {
     }
   }
 
+  const handleEditClick = () => {
+    if (caseData) {
+      setEditFormData({
+        title: caseData.title || "",
+        description: caseData.description || "",
+        court: caseData.court || "",
+        priority: caseData.priority || "",
+        status: caseData.status || "",
+        case_number: caseData.case_number || "",
+        before_judge: caseData.before_judge || "",
+        referred_by: caseData.referred_by || "",
+        section_category: caseData.section_category || "",
+        under_acts: caseData.under_acts || "",
+        under_sections: caseData.under_sections || "",
+        fir_police_station: caseData.fir_police_station || "",
+        fir_number: caseData.fir_number || "",
+        fir_year: caseData.fir_year?.toString() || "",
+        is_affidavit_filed: caseData.is_affidavit_filed || "",
+        court_hall: caseData.court_hall || "",
+        floor_no: caseData.floor_no || "",
+        classification: caseData.classification || "",
+        year: caseData.year?.toString() || "",
+        date_of_filing: caseData.date_of_filing || "",
+      })
+      setShowEditDialog(true)
+    }
+  }
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setEditLoading(true)
+
+    try {
+      // Convert string values to appropriate types for the API
+      const submitData = {
+        ...editFormData,
+        fir_year: editFormData.fir_year ? parseInt(editFormData.fir_year) : undefined,
+        year: editFormData.year ? parseInt(editFormData.year) : undefined,
+      }
+      
+      const updatedCase = await dataService.updateCase(params.id as string, submitData)
+      setCaseData(updatedCase)
+      setShowEditDialog(false)
+      toast.success("Case updated successfully")
+    } catch (error: any) {
+      console.error("Error updating case:", error)
+      toast.error(error.message || "Failed to update case")
+    } finally {
+      setEditLoading(false)
+    }
+  }
+
+  const handleInputChange = (field: string, value: string) => {
+    setEditFormData(prev => ({ ...prev, [field]: value }))
+  }
+
   if (loading) {
     return (
       <ProtectedRoute allowedRoles={["lawyer"]}>
@@ -106,14 +208,14 @@ export default function CaseDetailsPage() {
     )
   }
 
-  if (!caseData) {
+  if (error || !caseData) {
     return (
       <ProtectedRoute allowedRoles={["lawyer"]}>
         <div className="min-h-screen bg-slate-50 flex items-center justify-center">
           <div className="text-center">
             <XCircle className="h-16 w-16 text-red-500 mx-auto mb-4" />
             <h2 className="text-2xl font-bold text-slate-800 mb-2">Case Not Found</h2>
-            <p className="text-slate-600 mb-4">The case you're looking for doesn't exist.</p>
+            <p className="text-slate-600 mb-4">{error || "The case you're looking for doesn't exist."}</p>
             <Link href="/cases">
               <Button>Back to Cases</Button>
             </Link>
@@ -141,11 +243,11 @@ export default function CaseDetailsPage() {
                   <Badge className={getStatusColor(caseData.status)}>{caseData.status}</Badge>
                   <Badge className={getPriorityColor(caseData.priority)}>{caseData.priority} priority</Badge>
                 </div>
-                <p className="text-slate-600">Case #{caseData.caseNumber}</p>
+                <p className="text-slate-600">Case #{caseData.case_number}</p>
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm">
+                <Button variant="outline" size="sm" onClick={handleEditClick}>
                   <Edit className="h-4 w-4 mr-2" />
                   Edit Case
                 </Button>
@@ -175,7 +277,7 @@ export default function CaseDetailsPage() {
                   </div>
                   <div className="ml-4">
                     <p className="text-sm font-medium text-slate-500">Created</p>
-                    <p className="text-lg font-semibold text-slate-800">{formatDate(caseData.dateCreated)}</p>
+                    <p className="text-lg font-semibold text-slate-800">{formatDate(caseData.created_at)}</p>
                   </div>
                 </div>
               </CardContent>
@@ -270,7 +372,7 @@ export default function CaseDetailsPage() {
                       </div>
                       <div>
                         <label className="text-sm font-medium text-slate-500">Last Updated</label>
-                        <p className="text-slate-800">{formatDate(caseData.lastUpdated)}</p>
+                        <p className="text-slate-800">{formatDate(caseData.updated_at)}</p>
                       </div>
                       {caseData.nextHearing && (
                         <div>
@@ -548,6 +650,238 @@ export default function CaseDetailsPage() {
             </TabsContent>
           </Tabs>
         </div>
+
+        {/* Edit Case Dialog */}
+        <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
+          <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>Edit Case</DialogTitle>
+              <DialogDescription>Update the case information below.</DialogDescription>
+            </DialogHeader>
+            <form onSubmit={handleEditSubmit} className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                  <Label htmlFor="title">Case Title *</Label>
+                  <Input
+                    id="title"
+                    value={editFormData.title}
+                    onChange={(e) => handleInputChange("title", e.target.value)}
+                    placeholder="Enter case title"
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="case_number">Case Number</Label>
+                  <Input
+                    id="case_number"
+                    value={editFormData.case_number}
+                    onChange={(e) => handleInputChange("case_number", e.target.value)}
+                    placeholder="Enter case number"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="court">Court *</Label>
+                  <Input
+                    id="court"
+                    value={editFormData.court}
+                    onChange={(e) => handleInputChange("court", e.target.value)}
+                    placeholder="Enter court name"
+                    required
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="priority">Priority</Label>
+                  <Select value={editFormData.priority} onValueChange={(value) => handleInputChange("priority", value)}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select priority" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="low">Low</SelectItem>
+                      <SelectItem value="medium">Medium</SelectItem>
+                      <SelectItem value="high">High</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="status">Status</Label>
+                  <Select value={editFormData.status} onValueChange={(value) => handleInputChange("status", value)}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="active">Active</SelectItem>
+                      <SelectItem value="pending">Pending</SelectItem>
+                      <SelectItem value="completed">Completed</SelectItem>
+                      <SelectItem value="on-hold">On Hold</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="year">Year</Label>
+                  <Input
+                    id="year"
+                    type="number"
+                    value={editFormData.year}
+                    onChange={(e) => handleInputChange("year", e.target.value)}
+                    placeholder="Enter year"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="date_of_filing">Date of Filing</Label>
+                  <Input
+                    id="date_of_filing"
+                    type="date"
+                    value={editFormData.date_of_filing}
+                    onChange={(e) => handleInputChange("date_of_filing", e.target.value)}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="before_judge">Before Judge</Label>
+                  <Input
+                    id="before_judge"
+                    value={editFormData.before_judge}
+                    onChange={(e) => handleInputChange("before_judge", e.target.value)}
+                    placeholder="Enter judge name"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="referred_by">Referred By</Label>
+                  <Input
+                    id="referred_by"
+                    value={editFormData.referred_by}
+                    onChange={(e) => handleInputChange("referred_by", e.target.value)}
+                    placeholder="Enter referral source"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="section_category">Section Category</Label>
+                  <Input
+                    id="section_category"
+                    value={editFormData.section_category}
+                    onChange={(e) => handleInputChange("section_category", e.target.value)}
+                    placeholder="Enter section category"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="under_acts">Under Acts</Label>
+                  <Input
+                    id="under_acts"
+                    value={editFormData.under_acts}
+                    onChange={(e) => handleInputChange("under_acts", e.target.value)}
+                    placeholder="Enter acts"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="under_sections">Under Sections</Label>
+                  <Input
+                    id="under_sections"
+                    value={editFormData.under_sections}
+                    onChange={(e) => handleInputChange("under_sections", e.target.value)}
+                    placeholder="Enter sections"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="fir_police_station">FIR Police Station</Label>
+                  <Input
+                    id="fir_police_station"
+                    value={editFormData.fir_police_station}
+                    onChange={(e) => handleInputChange("fir_police_station", e.target.value)}
+                    placeholder="Enter police station"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="fir_number">FIR Number</Label>
+                  <Input
+                    id="fir_number"
+                    value={editFormData.fir_number}
+                    onChange={(e) => handleInputChange("fir_number", e.target.value)}
+                    placeholder="Enter FIR number"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="fir_year">FIR Year</Label>
+                  <Input
+                    id="fir_year"
+                    type="number"
+                    value={editFormData.fir_year}
+                    onChange={(e) => handleInputChange("fir_year", e.target.value)}
+                    placeholder="Enter FIR year"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="is_affidavit_filed">Affidavit Filed</Label>
+                  <Select value={editFormData.is_affidavit_filed} onValueChange={(value) => handleInputChange("is_affidavit_filed", value)}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="yes">Yes</SelectItem>
+                      <SelectItem value="no">No</SelectItem>
+                      <SelectItem value="notapplicable">Not Applicable</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="court_hall">Court Hall</Label>
+                  <Input
+                    id="court_hall"
+                    value={editFormData.court_hall}
+                    onChange={(e) => handleInputChange("court_hall", e.target.value)}
+                    placeholder="Enter court hall"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="floor_no">Floor Number</Label>
+                  <Input
+                    id="floor_no"
+                    value={editFormData.floor_no}
+                    onChange={(e) => handleInputChange("floor_no", e.target.value)}
+                    placeholder="Enter floor number"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="classification">Classification</Label>
+                  <Input
+                    id="classification"
+                    value={editFormData.classification}
+                    onChange={(e) => handleInputChange("classification", e.target.value)}
+                    placeholder="Enter classification"
+                  />
+                </div>
+              </div>
+              
+              <div>
+                <Label htmlFor="description">Case Description</Label>
+                <Textarea
+                  id="description"
+                  value={editFormData.description}
+                  onChange={(e) => handleInputChange("description", e.target.value)}
+                  placeholder="Enter case description"
+                  rows={4}
+                />
+              </div>
+
+              <div className="flex justify-end gap-3">
+                <Button type="button" variant="outline" onClick={() => setShowEditDialog(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={editLoading}>
+                  {editLoading ? (
+                    <>
+                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+                      Saving...
+                    </>
+                  ) : (
+                    <>
+                      <Save className="h-4 w-4 mr-2" />
+                      Save Changes
+                    </>
+                  )}
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
       </div>
     </ProtectedRoute>
   )

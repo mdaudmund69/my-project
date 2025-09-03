@@ -1,226 +1,321 @@
-// Enhanced data models
-export interface User {
+const API_BASE_URL = "http://localhost:8000"
+
+// Helper to get auth token
+const getAuthToken = (): string | null => {
+  return localStorage.getItem("authToken")
+}
+
+// Helper for authenticated fetch requests
+const authenticatedFetch = async (url: string, options?: RequestInit) => {
+  const token = getAuthToken();
+  const headers: Record<string, string> = {
+    ...(token && { Authorization: `Bearer ${token}` }),
+  };
+
+  // Add other headers if provided
+  if (options?.headers) {
+    Object.entries(options.headers).forEach(([key, value]) => {
+      if (typeof value === 'string') {
+        headers[key] = value;
+      }
+    });
+  }
+
+  // Don't set Content-Type for FormData (let browser set it with boundary)
+  if (!options?.body || !(options.body instanceof FormData)) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  try {
+    const response = await fetch(url, { ...options, headers });
+
+    if (!response.ok) {
+      let errorData;
+      try {
+        errorData = await response.json();
+      } catch {
+        errorData = { 
+          detail: `Request failed with status ${response.status}`,
+          status: response.status
+        };
+      }
+
+      // Handle 422 validation errors specifically
+      if (response.status === 422) {
+        const validationError = new Error("Validation failed");
+        Object.assign(validationError, {
+          status: response.status,
+          errors: errorData.detail || errorData.errors || errorData
+        });
+        throw validationError;
+      }
+
+      const error = new Error(errorData.detail || errorData.message || 'Request failed');
+      Object.assign(error, {
+        status: response.status,
+        data: errorData
+      });
+      throw error;
+    }
+
+    // For DELETE requests with 204 No Content, return null instead of trying to parse JSON
+    if (response.status === 204) {
+      return null;
+    }
+    return response.json();
+  } catch (error) {
+    if (error instanceof Error) throw error;
+    throw new Error('An unknown error occurred');
+  }
+};
+// --- TypeScript Interfaces for Frontend ---
+export interface ChatMessage {
   id: string
-  name: string
-  email: string
-  phone?: string
-  address?: string
-  company?: string
-  accountType: "lawyer" | "client" | "admin"
-  barNumber?: string
-  specialization?: string
-  yearsOfExperience?: number
-  bio?: string
-  avatar?: string
-  isActive: boolean
-  lastLogin?: string
-  createdAt: string
-  updatedAt: string
-  preferences: UserPreferences
+  text: string
+  sender: "user" | "mentor"
+  timestamp: string // ISO string
+  editable: boolean
+  status?: "sent" | "delivered" | "read"
+  isImportant?: boolean
+  caseReference?: string
 }
 
-export interface UserPreferences {
-  theme: "light" | "dark" | "system"
-  language: string
-  timezone: string
-  dateFormat: string
-  notifications: NotificationSettings
-}
-
-export interface NotificationSettings {
-  email: boolean
-  push: boolean
-  caseUpdates: boolean
-  appointmentReminders: boolean
-  invoiceAlerts: boolean
-  teamUpdates: boolean
-}
-
-export interface Case {
+export interface ChatSession {
   id: string
-  caseNumber: string
   title: string
-  description: string
-  status: "active" | "pending" | "completed" | "on-hold" | "archived"
-  priority: "high" | "medium" | "low"
-  category: string
-  client: Client
-  assignedLawyers: string[]
+  lastMessage: string
+  timestamp: string // ISO string
+  messages?: ChatMessage[] // Optional, loaded separately
+  isPinned?: boolean
+  isArchived?: boolean
+  category?: "general" | "case" | "consultation" | "document"
+}
+
+// Update your data-service.ts with these interfaces if needed
+export interface DashboardStats {
+  activeCases: number
+  totalClients: number
+  upcomingAppointments: number
+  totalRevenue: number
+  outstandingRevenue: number
+  recentActivities: Array<{
+    id: number
+    type: string
+    action: string
+    info: string
+    time: string
+  }>
+}
+
+export interface ClientDashboard {
+  client_id: number;
+  name: string;
+  email: string;
+  phone?: string;
+  address?: string;
+  company?: string;
+  totalBilled: number;
+  cases_count: number;
+  cases: any[];
+  dateAdded?: string;
+}
+
+export interface CaseBillingInfo {
+  totalAmount: number
+  hourlyRate: number
+  totalHours: number
+}
+
+export interface CaseDashboard {
+  case_id: number
+  title: string
+  case_number?: string | null  // Make optional
+  priority: string
+  client: ClientDashboard
   court: string
+  updated_at: string
+  nextHearing?: string | null
+  status: string
+  billingInfo: CaseBillingInfo
+}
+
+export interface AppointmentDashboard {
+  appointment_id: number
+  title: string
+  type: string
+  start_date: string
+  end_date?: string
+  description?: string
+  location: string
+  attendees_count: number
+  status: string
+  attendees: string[]
+  client_id?: number
+  case_id?: number
+}
+
+export interface CaseCreatePayload {
+  client_id?: number
+  court: string
+  caseNumber?: string
+  year: number
+  dateOfFiling?: string // YYYY-MM-DD
   courtHall?: string
   floorNo?: string
   classification?: string
-  dateCreated: string
-  dateOfFiling?: string
-  lastUpdated: string
-  nextHearing?: string
-  estimatedCompletion?: string
-  documents: Document[]
-  activities: Activity[]
-  timeEntries: TimeEntry[]
-  expenses: Expense[]
-  billingInfo: BillingInfo
-  tags: string[]
-  relatedCases: string[]
-  notes: Note[]
-}
-
-export interface Client {
-  id: string
-  name: string
-  email: string
-  phone: string
-  address: string
-  company?: string
-  contactPerson?: string
-  clientType: "individual" | "business"
-  dateAdded: string
-  cases: string[]
-  totalBilled: number
-  outstandingBalance: number
-  paymentTerms: string
-  preferredContact: "email" | "phone" | "mail"
-  isActive: boolean
-  notes: string
-  documents: string[]
-  emergencyContact?: EmergencyContact
-}
-
-export interface EmergencyContact {
-  name: string
-  relationship: string
-  phone: string
-  email?: string
-}
-
-export interface Document {
-  id: string
-  name: string
-  type: string
-  category: "petition" | "affidavit" | "evidence" | "judgment" | "order" | "contract" | "correspondence" | "other"
-  size: number
-  uploadDate: string
-  uploadedBy: string
-  caseId?: string
-  clientId?: string
-  url: string
-  version: number
-  isConfidential: boolean
-  expiryDate?: string
-  tags: string[]
+  title: string
   description?: string
+  beforeJudge?: string
+  referredBy?: string
+  sectionCategory?: string
+  priority?: string
+  underActs?: string
+  underSections?: string
+  firPoliceStation?: string
+  firNumber?: string
+  firYear?: number
+  isAffidavitFiled?: "yes" | "no" | "notapplicable"
 }
 
-export interface Activity {
-  id: string
+export interface CaseDetails {
+  case_id: number
   title: string
-  description: string
-  date: string
-  type: "meeting" | "call" | "document" | "court" | "research" | "email" | "task" | "note"
-  caseId?: string
-  clientId?: string
-  userId: string
-  duration?: number
-  billable: boolean
-  status: "completed" | "pending" | "cancelled"
+  case_number?: string
+  priority: string
+  client: ClientDashboard
+  court: string
+  updated_at: string
+  nextHearing?: string
+  status: string
+  billingInfo: CaseBillingInfo
+  description?: string
+  created_at: string
+  assignedLawyers: string[]
+  before_judge?: string
+  referred_by?: string
+  section_category?: string
+  under_acts?: string
+  under_sections?: string
+  fir_police_station?: string
+  fir_number?: string
+  fir_year?: number
+  is_affidavit_filed: string
+  court_hall?: string
+  floor_no?: string
+  classification?: string
+  year: number
+  date_of_filing?: string
+}
+export interface TeamMemberResponse {
+  team_member_id: number
+  user_id: number
+  designation: string
+  city: string
+  mobile: string
+  created_at: string
+  updated_at: string
+  user: {
+    user_id: number
+    email: string
+    full_name: string
+    phone_number?: string
+  }
+}
+export type CaseActivityType = "hearing" | "filing" | "meeting" | "deadline"
+
+export interface CaseActivityCreatePayload {
+  case_id: number
+  type: CaseActivityType
+  title: string
+  description?: string
+  activity_date: string // ISO string
   location?: string
-  attendees: string[]
-  attachments: string[]
+  notes?: string
 }
-
-export interface TimeEntry {
-  id: string
-  caseId: string
-  userId: string
-  description: string
-  date: string
-  startTime: string
-  endTime: string
-  duration: number
-  hourlyRate: number
-  billable: boolean
-  invoiced: boolean
-  invoiceId?: string
-  category: string
-}
-
-export interface Expense {
-  id: string
-  caseId: string
-  userId: string
-  description: string
-  amount: number
-  date: string
-  category: string
-  receipt?: string
-  billable: boolean
-  invoiced: boolean
-  invoiceId?: string
-}
-
-export interface BillingInfo {
-  hourlyRate: number
-  totalHours: number
-  totalAmount: number
-  paidAmount: number
-  outstandingAmount: number
-  lastInvoiceDate?: string
-  paymentTerms: string
-}
-
-export interface Appointment {
-  id: string
+export interface Document {
+  document_id: number
   title: string
+  file_type: string
+  file_size: number
+  created_at: string
+  description: string | null
+  case_id: number | null
+  case_title: string | null
+  client_id?: number | null
+  client_name?: string | null
+  file_path: string
+}
+
+export interface DocumentUploadPayload {
+  file: File
+  title: string
+  description?: string
+  case_id?: number
+  appointment_id?: number
+  client_id?: number
+}
+// Add these interfaces to your existing types in data-service.ts
+export interface Notification {
+  id: string;
+  title: string;
+  message: string;
+  type: 'info' | 'warning' | 'error' | 'success';
+  read: boolean;
+  createdAt: string;
+  actionUrl?: string;
+}
+export interface ClientDashboard {
+  client_id: number;
+  name: string;
+  email: string;
+  phone?: string;
+  address?: string;
+  company?: string;
+  totalBilled: number;
+  cases_count: number;
+  cases: any[];
+  dateAdded?: string;
+}
+export interface CaseActivityDetails {
+  activity_id: number
+  case_id: number
+  lawyer_id: number
+  type: CaseActivityType
+  title: string
+  description?: string
+  activity_date: string // ISO string
+  location?: string
+  notes?: string
+  created_at: string // ISO string
+  updated_at: string // ISO string
+  case_title: string
+  case_number?: string
+  case_status: string
+}
+export interface Task {
+  task_id: number
   description: string
-  startDate: string
-  endDate: string
-  type: "meeting" | "court" | "call" | "consultation" | "deposition" | "mediation"
-  clientId?: string
-  caseId?: string
-  location: string
-  attendees: string[]
-  status: "scheduled" | "completed" | "cancelled" | "rescheduled"
-  isRecurring: boolean
-  recurringPattern?: RecurringPattern
-  reminders: Reminder[]
-  meetingLink?: string
-  agenda?: string
-  notes?: string
+  start_date: string
+  end_date: string
+  is_private: boolean
+  status: "pending" | "upcoming" | "completed"
+  case_id?: number
+  case_title?: string
+  team_members: Array<{
+    team_member_id: number
+    user: {
+      full_name: string
+    }
+  }>
 }
 
-export interface RecurringPattern {
-  frequency: "daily" | "weekly" | "monthly" | "yearly"
-  interval: number
-  endDate?: string
-  occurrences?: number
-}
-
-export interface Reminder {
-  id: string
-  type: "email" | "push" | "sms"
-  minutesBefore: number
-  sent: boolean
-}
-
-export interface Invoice {
-  id: string
-  invoiceNumber: string
-  clientId: string
-  caseId?: string
-  amount: number
-  taxAmount: number
-  totalAmount: number
-  status: "draft" | "sent" | "paid" | "overdue" | "cancelled"
-  issueDate: string
-  dueDate: string
-  paidDate?: string
-  createdDate: string
-  items: InvoiceItem[]
-  timeEntries: string[]
-  expenses: string[]
-  notes?: string
-  paymentMethod?: string
-  paymentReference?: string
+export interface TaskCreatePayload {
+  description: string
+  start_date: string
+  end_date: string
+  is_private?: boolean
+  case_id?: number
+  team_member_ids?: number[]
 }
 
 export interface InvoiceItem {
@@ -229,799 +324,651 @@ export interface InvoiceItem {
   quantity: number
   rate: number
   amount: number
-  taxable: boolean
 }
 
-export interface Note {
-  id: string
-  title: string
-  content: string
+export interface Invoice {
+  invoice_id: number
+  client_id: number
+  case_id?: number
+  amount: number
+  status: "draft" | "sent" | "paid" | "overdue"
+  due_date: string
+  created_at: string
+  items: InvoiceItem[]
+  client_name?: string
+  case_title?: string
+}
+
+export interface InvoiceCreatePayload {
+  clientId: string
   caseId?: string
-  clientId?: string
-  userId: string
-  createdAt: string
-  updatedAt: string
-  isPrivate: boolean
-  tags: string[]
+  dueDate: string
+  items: InvoiceItem[]
+  amount: number
 }
-
-export interface TeamMember {
-  id: string
-  userId: string
-  role: "partner" | "associate" | "paralegal" | "secretary" | "intern"
-  permissions: Permission[]
-  joinDate: string
-  isActive: boolean
-  hourlyRate?: number
-  specializations: string[]
-  cases: string[]
-}
-
-export interface Permission {
-  resource: string
-  actions: string[]
-}
-
-export interface Notification {
-  id: string
-  userId: string
-  title: string
-  message: string
-  type: "info" | "warning" | "error" | "success"
-  category: "case" | "appointment" | "invoice" | "system" | "team"
-  read: boolean
-  createdAt: string
-  actionUrl?: string
-  metadata?: any
-}
-
-// Mock data with enhanced structure
-const mockUsers: User[] = [
-  {
-    id: "1",
-    name: "John Doe",
-    email: "john.doe@example.com",
-    phone: "+1-555-0123",
-    address: "123 Legal St, Law City, LC 12345",
-    company: "Doe & Associates",
-    accountType: "lawyer",
-    barNumber: "BAR123456",
-    specialization: "Corporate Law",
-    yearsOfExperience: 15,
-    bio: "Experienced corporate lawyer with expertise in mergers and acquisitions.",
-    isActive: true,
-    lastLogin: "2025-02-25T10:30:00Z",
-    createdAt: "2024-01-15T00:00:00Z",
-    updatedAt: "2025-02-25T10:30:00Z",
-    preferences: {
-      theme: "light",
-      language: "en",
-      timezone: "UTC-5",
-      dateFormat: "MM/DD/YYYY",
-      notifications: {
-        email: true,
-        push: true,
-        caseUpdates: true,
-        appointmentReminders: true,
-        invoiceAlerts: true,
-        teamUpdates: false,
-      },
-    },
-  },
-]
-
-const mockClients: Client[] = [
-  {
-    id: "1",
-    name: "Robert Smith",
-    email: "robert.smith@email.com",
-    phone: "+1-555-0123",
-    address: "123 Main St, City, State 12345",
-    clientType: "individual",
-    dateAdded: "2025-01-15",
-    cases: ["1"],
-    totalBilled: 15000,
-    outstandingBalance: 5000,
-    paymentTerms: "Net 30",
-    preferredContact: "email",
-    isActive: true,
-    notes: "Prefers morning appointments",
-    documents: [],
-    emergencyContact: {
-      name: "Jane Smith",
-      relationship: "Spouse",
-      phone: "+1-555-0124",
-      email: "jane.smith@email.com",
-    },
-  },
-  {
-    id: "2",
-    name: "ABC Corporation",
-    email: "legal@abccorp.com",
-    phone: "+1-555-0456",
-    address: "456 Business Ave, City, State 12345",
-    company: "ABC Corporation",
-    contactPerson: "Sarah Johnson",
-    clientType: "business",
-    dateAdded: "2025-02-01",
-    cases: ["2"],
-    totalBilled: 8500,
-    outstandingBalance: 0,
-    paymentTerms: "Net 15",
-    preferredContact: "email",
-    isActive: true,
-    notes: "Large corporate client, priority handling",
-    documents: [],
-  },
-  {
-    id: "3",
-    name: "Maria Garcia",
-    email: "maria.garcia@email.com",
-    phone: "+1-555-0789",
-    address: "789 Oak St, City, State 12345",
-    clientType: "individual",
-    dateAdded: "2025-02-10",
-    cases: [],
-    totalBilled: 0,
-    outstandingBalance: 0,
-    paymentTerms: "Net 30",
-    preferredContact: "phone",
-    isActive: true,
-    notes: "",
-    documents: [],
-  },
-]
-
-const mockCases: Case[] = [
-  {
-    id: "1",
-    caseNumber: "CASE-2025-001",
-    title: "Property Dispute - Smith vs. Johnson",
-    description: "Boundary dispute between neighboring properties involving a fence line and easement rights.",
-    status: "active",
-    priority: "high",
-    category: "Real Estate",
-    client: mockClients[0],
-    assignedLawyers: ["John Doe", "Jane Smith"],
-    court: "District Court",
-    courtHall: "3B",
-    floorNo: "2",
-    classification: "Civil",
-    dateCreated: "2025-01-15",
-    dateOfFiling: "2025-01-20",
-    lastUpdated: "2025-02-20",
-    nextHearing: "2025-03-15T10:00:00",
-    estimatedCompletion: "2025-06-30",
-    documents: [],
-    activities: [],
-    timeEntries: [],
-    expenses: [],
-    billingInfo: {
-      hourlyRate: 300,
-      totalHours: 50,
-      totalAmount: 15000,
-      paidAmount: 10000,
-      outstandingAmount: 5000,
-      lastInvoiceDate: "2025-02-01",
-      paymentTerms: "Net 30",
-    },
-    tags: ["property", "dispute", "urgent"],
-    relatedCases: [],
-    notes: [],
-  },
-  {
-    id: "2",
-    caseNumber: "CASE-2025-002",
-    title: "Contract Review - ABC Corp Service Agreement",
-    description: "Comprehensive review and negotiation of multi-year service agreement with vendor.",
-    status: "pending",
-    priority: "medium",
-    category: "Corporate",
-    client: mockClients[1],
-    assignedLawyers: ["Jane Smith"],
-    court: "N/A",
-    dateCreated: "2025-02-01",
-    lastUpdated: "2025-02-18",
-    documents: [],
-    activities: [],
-    timeEntries: [],
-    expenses: [],
-    billingInfo: {
-      hourlyRate: 250,
-      totalHours: 34,
-      totalAmount: 8500,
-      paidAmount: 8500,
-      outstandingAmount: 0,
-      paymentTerms: "Net 15",
-    },
-    tags: ["contract", "corporate", "review"],
-    relatedCases: [],
-    notes: [],
-  },
-]
-
-const mockAppointments: Appointment[] = [
-  {
-    id: "1",
-    title: "Client Consultation - Robert Smith",
-    description: "Initial consultation regarding property dispute case",
-    startDate: "2025-02-26T10:00:00",
-    endDate: "2025-02-26T11:00:00",
-    type: "meeting",
-    clientId: "1",
-    caseId: "1",
-    location: "Office Conference Room A",
-    attendees: ["John Doe", "Robert Smith"],
-    status: "scheduled",
-    isRecurring: false,
-    reminders: [
-      {
-        id: "1",
-        type: "email",
-        minutesBefore: 60,
-        sent: false,
-      },
-    ],
-    agenda: "Discuss case strategy and next steps",
-  },
-  {
-    id: "2",
-    title: "Court Hearing - Smith vs. Johnson",
-    description: "Preliminary hearing for property dispute case",
-    startDate: "2025-03-15T10:00:00",
-    endDate: "2025-03-15T12:00:00",
-    type: "court",
-    clientId: "1",
-    caseId: "1",
-    location: "District Court, Room 205",
-    attendees: ["John Doe", "Jane Smith", "Robert Smith"],
-    status: "scheduled",
-    isRecurring: false,
-    reminders: [
-      {
-        id: "2",
-        type: "email",
-        minutesBefore: 1440,
-        sent: false,
-      },
-    ],
-  },
-]
-
-const mockInvoices: Invoice[] = [
-  {
-    id: "1",
-    invoiceNumber: "INV-2025-001",
-    clientId: "1",
-    caseId: "1",
-    amount: 7500,
-    taxAmount: 750,
-    totalAmount: 8250,
-    status: "sent",
-    issueDate: "2025-02-15",
-    dueDate: "2025-03-15",
-    createdDate: "2025-02-15",
-    items: [
-      {
-        id: "1",
-        description: "Legal consultation and case preparation",
-        quantity: 25,
-        rate: 300,
-        amount: 7500,
-        taxable: true,
-      },
-    ],
-    timeEntries: [],
-    expenses: [],
-    notes: "Payment due within 30 days",
-  },
-  {
-    id: "2",
-    invoiceNumber: "INV-2025-002",
-    clientId: "2",
-    caseId: "2",
-    amount: 4250,
-    taxAmount: 425,
-    totalAmount: 4675,
-    status: "paid",
-    issueDate: "2025-02-01",
-    dueDate: "2025-02-16",
-    paidDate: "2025-02-14",
-    createdDate: "2025-02-01",
-    items: [
-      {
-        id: "2",
-        description: "Contract review and analysis",
-        quantity: 17,
-        rate: 250,
-        amount: 4250,
-        taxable: true,
-      },
-    ],
-    timeEntries: [],
-    expenses: [],
-    paymentMethod: "Bank Transfer",
-    paymentReference: "TXN123456",
-  },
-]
-
-const mockNotifications: Notification[] = [
-  {
-    id: "1",
-    userId: "1",
-    title: "New Document Uploaded",
-    message: "A new document has been uploaded to Case #CASE-2025-001",
-    type: "info",
-    category: "case",
-    read: false,
-    createdAt: "2025-02-25T09:30:00Z",
-    actionUrl: "/cases/1",
-  },
-  {
-    id: "2",
-    userId: "1",
-    title: "Appointment Reminder",
-    message: "You have a client meeting in 1 hour",
-    type: "warning",
-    category: "appointment",
-    read: false,
-    createdAt: "2025-02-25T09:00:00Z",
-    actionUrl: "/calendar",
-  },
-  {
-    id: "3",
-    userId: "1",
-    title: "Invoice Payment Received",
-    message: "Payment received for Invoice #INV-2025-002",
-    type: "success",
-    category: "invoice",
-    read: true,
-    createdAt: "2025-02-24T14:30:00Z",
-    actionUrl: "/billing",
-  },
-]
-
-// Enhanced data service with comprehensive functionality
+// --- Data Service Functions ---
 export const dataService = {
-  // Authentication
-  login: async (email: string, password: string): Promise<User | null> => {
-    await new Promise((resolve) => setTimeout(resolve, 1000))
-    const user = mockUsers.find((u) => u.email === email)
-    if (user && password === "password") {
-      return { ...user, lastLogin: new Date().toISOString() }
-    }
-    return null
+  // Chat Operations
+  getChatSessions: async (): Promise<ChatSession[]> => {
+    const sessions = await authenticatedFetch(`${API_BASE_URL}/api/chat/sessions`)
+    return sessions.map((s: any) => ({
+      id: s.id.toString(),
+      title: s.title,
+      lastMessage: s.lastMessage,
+      timestamp: s.updated_at,
+      isPinned: s.is_pinned,
+      isArchived: s.is_archived,
+      category: s.category,
+    }))
   },
 
-  register: async (userData: Partial<User>): Promise<User> => {
-    await new Promise((resolve) => setTimeout(resolve, 1000))
-    const newUser: User = {
-      id: Date.now().toString(),
-      name: userData.name || "",
-      email: userData.email || "",
-      phone: userData.phone,
-      address: userData.address,
-      company: userData.company,
-      accountType: userData.accountType || "lawyer",
-      barNumber: userData.barNumber,
-      specialization: userData.specialization,
-      yearsOfExperience: userData.yearsOfExperience,
-      bio: userData.bio,
-      isActive: true,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      preferences: {
-        theme: "light",
-        language: "en",
-        timezone: "UTC-5",
-        dateFormat: "MM/DD/YYYY",
-        notifications: {
-          email: true,
-          push: true,
-          caseUpdates: true,
-          appointmentReminders: true,
-          invoiceAlerts: true,
-          teamUpdates: false,
-        },
-      },
-    }
-    mockUsers.push(newUser)
-    return newUser
+  getChatHistory: async (sessionId: string): Promise<ChatMessage[]> => {
+    const messages = await authenticatedFetch(`${API_BASE_URL}/api/chat/history/${sessionId}`)
+    return messages.map((m: any) => ({
+      id: m.id.toString(),
+      text: m.text,
+      sender: m.sender_type,
+      timestamp: m.timestamp,
+      editable: m.editable,
+      status: m.status,
+      isImportant: m.is_important,
+      caseReference: m.case_reference,
+    }))
   },
 
-  // Cases
-  getCases: async (filters?: any): Promise<Case[]> => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    let filteredCases = [...mockCases]
-
-    if (filters?.status) {
-      filteredCases = filteredCases.filter((c) => c.status === filters.status)
-    }
-    if (filters?.priority) {
-      filteredCases = filteredCases.filter((c) => c.priority === filters.priority)
-    }
-    if (filters?.search) {
-      const search = filters.search.toLowerCase()
-      filteredCases = filteredCases.filter(
-        (c) =>
-          c.title.toLowerCase().includes(search) ||
-          c.caseNumber.toLowerCase().includes(search) ||
-          c.client.name.toLowerCase().includes(search),
-      )
-    }
-
-    return filteredCases
-  },
-
-  getCaseById: async (id: string): Promise<Case | null> => {
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    return mockCases.find((c) => c.id === id) || null
-  },
-
-  createCase: async (caseData: Partial<Case>): Promise<Case> => {
-    await new Promise((resolve) => setTimeout(resolve, 1000))
-    const newCase: Case = {
-      id: Date.now().toString(),
-      caseNumber: `CASE-2025-${String(mockCases.length + 1).padStart(3, "0")}`,
-      title: caseData.title || "",
-      description: caseData.description || "",
-      status: "active",
-      priority: caseData.priority || "medium",
-      category: caseData.category || "General",
-      client: caseData.client || mockClients[0],
-      assignedLawyers: caseData.assignedLawyers || [],
-      court: caseData.court || "",
-      dateCreated: new Date().toISOString(),
-      lastUpdated: new Date().toISOString(),
-      documents: [],
-      activities: [],
-      timeEntries: [],
-      expenses: [],
-      billingInfo: {
-        hourlyRate: 300,
-        totalHours: 0,
-        totalAmount: 0,
-        paidAmount: 0,
-        outstandingAmount: 0,
-        paymentTerms: "Net 30",
-      },
-      tags: [],
-      relatedCases: [],
-      notes: [],
-    }
-    mockCases.push(newCase)
-    return newCase
-  },
-
-  updateCase: async (id: string, updates: Partial<Case>): Promise<Case | null> => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    const index = mockCases.findIndex((c) => c.id === id)
-    if (index === -1) return null
-
-    mockCases[index] = {
-      ...mockCases[index],
-      ...updates,
-      lastUpdated: new Date().toISOString(),
-    }
-    return mockCases[index]
-  },
-
-  deleteCase: async (id: string): Promise<boolean> => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    const index = mockCases.findIndex((c) => c.id === id)
-    if (index === -1) return false
-
-    mockCases.splice(index, 1)
-    return true
-  },
-
-  // Clients
-  getClients: async (filters?: any): Promise<Client[]> => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    let filteredClients = [...mockClients]
-
-    if (filters?.search) {
-      const search = filters.search.toLowerCase()
-      filteredClients = filteredClients.filter(
-        (c) =>
-          c.name.toLowerCase().includes(search) ||
-          c.email.toLowerCase().includes(search) ||
-          (c.company && c.company.toLowerCase().includes(search)),
-      )
-    }
-    if (filters?.clientType) {
-      filteredClients = filteredClients.filter((c) => c.clientType === filters.clientType)
-    }
-
-    return filteredClients
-  },
-
-  getClientById: async (id: string): Promise<Client | null> => {
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    return mockClients.find((c) => c.id === id) || null
-  },
-
-  createClient: async (clientData: Partial<Client>): Promise<Client> => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    const newClient: Client = {
-      id: Date.now().toString(),
-      name: clientData.name || "",
-      email: clientData.email || "",
-      phone: clientData.phone || "",
-      address: clientData.address || "",
-      company: clientData.company,
-      contactPerson: clientData.contactPerson,
-      clientType: clientData.clientType || "individual",
-      dateAdded: new Date().toISOString(),
-      cases: [],
-      totalBilled: 0,
-      outstandingBalance: 0,
-      paymentTerms: "Net 30",
-      preferredContact: "email",
-      isActive: true,
-      notes: "",
-      documents: [],
-    }
-    mockClients.push(newClient)
-    return newClient
-  },
-
-  updateClient: async (id: string, updates: Partial<Client>): Promise<Client | null> => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    const index = mockClients.findIndex((c) => c.id === id)
-    if (index === -1) return null
-
-    mockClients[index] = { ...mockClients[index], ...updates }
-    return mockClients[index]
-  },
-
-  deleteClient: async (id: string): Promise<boolean> => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    const index = mockClients.findIndex((c) => c.id === id)
-    if (index === -1) return false
-
-    mockClients.splice(index, 1)
-    return true
-  },
-
-  // Appointments
-  getAppointments: async (filters?: any): Promise<Appointment[]> => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    let filteredAppointments = [...mockAppointments]
-
-    if (filters?.date) {
-      filteredAppointments = filteredAppointments.filter((a) => a.startDate.startsWith(filters.date))
-    }
-    if (filters?.type) {
-      filteredAppointments = filteredAppointments.filter((a) => a.type === filters.type)
-    }
-    if (filters?.status) {
-      filteredAppointments = filteredAppointments.filter((a) => a.status === filters.status)
-    }
-
-    return filteredAppointments
-  },
-
-  getAppointmentById: async (id: string): Promise<Appointment | null> => {
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    return mockAppointments.find((a) => a.id === id) || null
-  },
-
-  createAppointment: async (appointmentData: Partial<Appointment>): Promise<Appointment> => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    const newAppointment: Appointment = {
-      id: Date.now().toString(),
-      title: appointmentData.title || "",
-      description: appointmentData.description || "",
-      startDate: appointmentData.startDate || new Date().toISOString(),
-      endDate: appointmentData.endDate || new Date().toISOString(),
-      type: appointmentData.type || "meeting",
-      clientId: appointmentData.clientId,
-      caseId: appointmentData.caseId,
-      location: appointmentData.location || "",
-      attendees: appointmentData.attendees || [],
-      status: "scheduled",
-      isRecurring: false,
-      reminders: [],
-    }
-    mockAppointments.push(newAppointment)
-    return newAppointment
-  },
-
-  updateAppointment: async (id: string, updates: Partial<Appointment>): Promise<Appointment | null> => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    const index = mockAppointments.findIndex((a) => a.id === id)
-    if (index === -1) return null
-
-    mockAppointments[index] = { ...mockAppointments[index], ...updates }
-    return mockAppointments[index]
-  },
-
-  deleteAppointment: async (id: string): Promise<boolean> => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    const index = mockAppointments.findIndex((a) => a.id === id)
-    if (index === -1) return false
-
-    mockAppointments.splice(index, 1)
-    return true
-  },
-
-  // Invoices
-  getInvoices: async (filters?: any): Promise<Invoice[]> => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    let filteredInvoices = [...mockInvoices]
-
-    if (filters?.status) {
-      filteredInvoices = filteredInvoices.filter((i) => i.status === filters.status)
-    }
-    if (filters?.clientId) {
-      filteredInvoices = filteredInvoices.filter((i) => i.clientId === filters.clientId)
-    }
-
-    return filteredInvoices
-  },
-
-  getInvoiceById: async (id: string): Promise<Invoice | null> => {
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    return mockInvoices.find((i) => i.id === id) || null
-  },
-
-  createInvoice: async (invoiceData: Partial<Invoice>): Promise<Invoice> => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    const newInvoice: Invoice = {
-      id: Date.now().toString(),
-      invoiceNumber: `INV-2025-${String(mockInvoices.length + 1).padStart(3, "0")}`,
-      clientId: invoiceData.clientId || "",
-      caseId: invoiceData.caseId,
-      amount: invoiceData.amount || 0,
-      taxAmount: (invoiceData.amount || 0) * 0.1,
-      totalAmount: (invoiceData.amount || 0) * 1.1,
-      status: "draft",
-      issueDate: new Date().toISOString(),
-      dueDate: invoiceData.dueDate || new Date().toISOString(),
-      createdDate: new Date().toISOString(),
-      items: invoiceData.items || [],
-      timeEntries: [],
-      expenses: [],
-    }
-    mockInvoices.push(newInvoice)
-    return newInvoice
-  },
-
-  updateInvoice: async (id: string, updates: Partial<Invoice>): Promise<Invoice | null> => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    const index = mockInvoices.findIndex((i) => i.id === id)
-    if (index === -1) return null
-
-    mockInvoices[index] = { ...mockInvoices[index], ...updates }
-    return mockInvoices[index]
-  },
-
-  // Notifications
-  getNotifications: async (userId: string): Promise<Notification[]> => {
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    return mockNotifications.filter((n) => n.userId === userId)
-  },
-
-  markNotificationAsRead: async (id: string): Promise<boolean> => {
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    const notification = mockNotifications.find((n) => n.id === id)
-    if (notification) {
-      notification.read = true
-      return true
-    }
-    return false
-  },
-
-  createNotification: async (notificationData: Partial<Notification>): Promise<Notification> => {
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    const newNotification: Notification = {
-      id: Date.now().toString(),
-      userId: notificationData.userId || "",
-      title: notificationData.title || "",
-      message: notificationData.message || "",
-      type: notificationData.type || "info",
-      category: notificationData.category || "system",
-      read: false,
-      createdAt: new Date().toISOString(),
-      actionUrl: notificationData.actionUrl,
-      metadata: notificationData.metadata,
-    }
-    mockNotifications.push(newNotification)
-    return newNotification
-  },
-
-  // Dashboard stats
-  getDashboardStats: async () => {
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    const activeCases = mockCases.filter((c) => c.status === "active").length
-    const totalClients = mockClients.length
-    const upcomingAppointments = mockAppointments.filter(
-      (a) => new Date(a.startDate) > new Date() && a.status === "scheduled",
-    ).length
-    const pendingInvoices = mockInvoices.filter((i) => i.status === "sent").length
-    const totalRevenue = mockInvoices.reduce((sum, inv) => sum + inv.totalAmount, 0)
-    const paidRevenue = mockInvoices.filter((i) => i.status === "paid").reduce((sum, inv) => sum + inv.totalAmount, 0)
-
+  createChatSession: async (title: string, category: ChatSession["category"] = "general"): Promise<ChatSession> => {
+    const newSession = await authenticatedFetch(`${API_BASE_URL}/api/chat/sessions`, {
+      method: "POST",
+      body: JSON.stringify({ title, category }),
+    })
     return {
-      activeCases,
-      totalClients,
-      upcomingAppointments,
-      pendingInvoices,
-      totalRevenue,
-      paidRevenue,
-      outstandingRevenue: totalRevenue - paidRevenue,
-      recentActivities: [
-        {
-          id: "1",
-          action: "Case created",
-          info: "Property Dispute - Smith vs. Johnson",
-          time: "2 hours ago",
-          type: "case",
-        },
-        {
-          id: "2",
-          action: "Document uploaded",
-          info: "Contract Agreement #12456",
-          time: "4 hours ago",
-          type: "document",
-        },
-        {
-          id: "3",
-          action: "Client meeting",
-          info: "Consultation with Robert Smith",
-          time: "Yesterday",
-          type: "meeting",
-        },
-        {
-          id: "4",
-          action: "Invoice paid",
-          info: "Payment received from ABC Corp",
-          time: "2 days ago",
-          type: "payment",
-        },
-        { id: "5", action: "Court hearing", info: "Preliminary hearing scheduled", time: "3 days ago", type: "court" },
-      ],
-      casesByStatus: {
-        active: mockCases.filter((c) => c.status === "active").length,
-        pending: mockCases.filter((c) => c.status === "pending").length,
-        completed: mockCases.filter((c) => c.status === "completed").length,
-        onHold: mockCases.filter((c) => c.status === "on-hold").length,
-      },
-      monthlyRevenue: [
-        { month: "Jan", revenue: 25000 },
-        { month: "Feb", revenue: 32000 },
-        { month: "Mar", revenue: 28000 },
-        { month: "Apr", revenue: 35000 },
-        { month: "May", revenue: 42000 },
-        { month: "Jun", revenue: 38000 },
-      ],
+      id: newSession.id.toString(),
+      title: newSession.title,
+      lastMessage: "No messages yet", // Initial state
+      timestamp: newSession.created_at,
+      isPinned: newSession.is_pinned,
+      isArchived: newSession.is_archived,
+      category: newSession.category,
     }
   },
 
-  // Search
-  globalSearch: async (query: string): Promise<any> => {
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    const results = {
-      cases: mockCases.filter(
-        (c) =>
-          c.title.toLowerCase().includes(query.toLowerCase()) ||
-          c.caseNumber.toLowerCase().includes(query.toLowerCase()) ||
-          c.description.toLowerCase().includes(query.toLowerCase()),
-      ),
-      clients: mockClients.filter(
-        (c) =>
-          c.name.toLowerCase().includes(query.toLowerCase()) ||
-          c.email.toLowerCase().includes(query.toLowerCase()) ||
-          (c.company && c.company.toLowerCase().includes(query.toLowerCase())),
-      ),
-      appointments: mockAppointments.filter(
-        (a) =>
-          a.title.toLowerCase().includes(query.toLowerCase()) ||
-          a.description.toLowerCase().includes(query.toLowerCase()),
-      ),
-      invoices: mockInvoices.filter((i) => i.invoiceNumber.toLowerCase().includes(query.toLowerCase())),
+  updateChatSession: async (
+    sessionId: string,
+    updates: { title?: string; isPinned?: boolean; isArchived?: boolean; category?: ChatSession["category"] },
+  ): Promise<ChatSession> => {
+    const updatedSession = await authenticatedFetch(`${API_BASE_URL}/api/chat/sessions/${sessionId}`, {
+      method: "PUT",
+      body: JSON.stringify(updates),
+    })
+    return {
+      id: updatedSession.id.toString(),
+      title: updatedSession.title,
+      lastMessage: updatedSession.lastMessage || "No messages yet",
+      timestamp: updatedSession.updated_at,
+      isPinned: updatedSession.is_pinned,
+      isArchived: updatedSession.is_archived,
+      category: updatedSession.category,
     }
-    return results
   },
-}
+
+  deleteChatSession: async (sessionId: string): Promise<void> => {
+    const result = await authenticatedFetch(`${API_BASE_URL}/api/chat/sessions/${sessionId}`, {
+      method: "DELETE",
+    })
+    // The endpoint returns 204 No Content, so result will be null
+    // We don't need to do anything with the result
+  },
+
+  sendMessage: async (sessionId: string, question: string): Promise<ChatMessage> => {
+    const response = await authenticatedFetch(`${API_BASE_URL}/api/chat/send`, {
+      method: "POST",
+      body: JSON.stringify({ session_id: Number.parseInt(sessionId), query_text: question }),
+    })
+    return {
+      id: response.id.toString(),
+      text: response.text,
+      sender: response.sender_type,
+      timestamp: response.timestamp,
+      editable: response.editable,
+      status: response.status,
+      isImportant: response.is_important,
+      caseReference: response.case_reference,
+    }
+  },
+
+  updateChatMessage: async (
+    messageId: string,
+    updates: { isImportant?: boolean; status?: string },
+  ): Promise<ChatMessage> => {
+    const params = new URLSearchParams()
+    if (updates.isImportant !== undefined) {
+      params.append("is_important", updates.isImportant.toString())
+    }
+    if (updates.status !== undefined) {
+      params.append("status", updates.status)
+    }
+
+    const response = await authenticatedFetch(`${API_BASE_URL}/api/chat/messages/${messageId}?${params.toString()}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+    })
+    return {
+      id: response.id.toString(),
+      text: response.text,
+      sender: response.sender_type,
+      timestamp: response.timestamp,
+      editable: response.editable,
+      status: response.status,
+      isImportant: response.is_important,
+      caseReference: response.case_reference,
+    }
+  },
+
+  // Dashboard Operations
+  getDashboardStats: async (): Promise<DashboardStats> => {
+    try {
+      const stats = await authenticatedFetch(`${API_BASE_URL}/api/dashboard/`)
+      return {
+        activeCases: stats.activeCases || 0,
+        totalClients: stats.totalClients || 0,
+        upcomingAppointments: stats.upcomingAppointments || 0,
+        totalRevenue: stats.totalRevenue || 0,
+        outstandingRevenue: stats.outstandingRevenue || 0,
+        recentActivities: stats.recentActivities || []
+      }
+    } catch (error) {
+      console.error("Error fetching dashboard stats:", error)
+      // Return fallback data
+      return {
+        activeCases: 0,
+        totalClients: 0,
+        upcomingAppointments: 0,
+        totalRevenue: 0,
+        outstandingRevenue: 0,
+        recentActivities: []
+      }
+    }
+  },
+
+  getCasesForDashboard: async (): Promise<CaseDashboard[]> => {
+    try {
+      const cases = await authenticatedFetch(`${API_BASE_URL}/api/dashboard/cases`)
+      return Array.isArray(cases) ? cases : []
+    } catch (error) {
+      console.error("Error fetching cases for dashboard:", error)
+      return []
+    }
+  },
+
+  getUpcomingAppointments: async (): Promise<AppointmentDashboard[]> => {
+    try {
+      const appointments = await authenticatedFetch(`${API_BASE_URL}/api/dashboard/appointments`)
+      return Array.isArray(appointments) ? appointments : []
+    } catch (error) {
+      console.error("Error fetching upcoming appointments:", error)
+      return []
+    }
+  },
+
+  getClients: async (): Promise<ClientDashboard[]> => {
+    const clients = await authenticatedFetch(`${API_BASE_URL}/api/dashboard/clients`) as ClientDashboard[];
+    return clients.map((client: ClientDashboard) => ({
+      ...client,
+      cases: client.cases || [], // Ensure cases array exists
+      cases_count: client.cases?.length || 0 // Add cases_count if needed
+    }));
+  },
+  // Case Operations
+  createCase: async (caseData: CaseCreatePayload): Promise<CaseDetails> => {
+    const response = await authenticatedFetch(`${API_BASE_URL}/api/cases/`, {
+      method: "POST",
+      body: JSON.stringify(caseData),
+    })
+    return response
+  },
+
+  getCaseDetails: async (caseId: string): Promise<CaseDetails> => {
+    return authenticatedFetch(`${API_BASE_URL}/api/cases/${caseId}`)
+  },
+
+  updateCase: async (caseId: string, caseData: Partial<CaseDetails>): Promise<CaseDetails> => {
+    return authenticatedFetch(`${API_BASE_URL}/api/cases/${caseId}`, {
+      method: "PUT",
+      body: JSON.stringify(caseData),
+    })
+  },
+
+  getAllCases: async (): Promise<CaseDashboard[]> => {
+    const cases = await authenticatedFetch(`${API_BASE_URL}/api/dashboard/cases?limit=100`)
+    return cases
+  },
+// Case Diary Operations
+createCaseActivity: async (activityData: CaseActivityCreatePayload): Promise<CaseActivityDetails> => {
+  // Ensure activity_date is in the correct format for the backend
+  const formattedData = { ...activityData }
+  if (formattedData.activity_date) {
+    const date = new Date(formattedData.activity_date)
+    // Format as YYYY-MM-DDTHH:mm:ss.sssZ for backend compatibility
+    formattedData.activity_date = date.toISOString().slice(0, 19) + 'Z'
+  }
+  
+  const response = await authenticatedFetch(`${API_BASE_URL}/api/case-diary/`, {
+    method: "POST",
+    body: JSON.stringify(formattedData),
+  })
+  return response
+},
+
+getCaseActivityDetails: async (activityId: string): Promise<CaseActivityDetails> => {
+  return authenticatedFetch(`${API_BASE_URL}/api/case-diary/${activityId}`)
+},
+
+getAllCaseActivities: async (filters?: {
+  case_id?: number
+  activity_type?: CaseActivityType
+  date_range?: "today" | "week" | "month" | "quarter" | "all"
+  search_term?: string
+}): Promise<CaseActivityDetails[]> => {
+  const params = new URLSearchParams()
+  if (filters?.case_id) params.append("case_id", filters.case_id.toString())
+  if (filters?.activity_type) params.append("activity_type", filters.activity_type)
+  if (filters?.date_range) params.append("date_range", filters.date_range)
+  if (filters?.search_term) params.append("search_term", filters.search_term)
+
+  const activities = await authenticatedFetch(`${API_BASE_URL}/api/case-diary/?${params.toString()}`)
+  return activities.map((a: any) => ({
+    activity_id: a.activity_id,
+    case_id: a.case_id,
+    lawyer_id: a.lawyer_id,
+    type: a.type,
+    title: a.title,
+    description: a.description,
+    activity_date: a.activity_date,
+    location: a.location,
+    notes: a.notes,
+    created_at: a.created_at,
+    updated_at: a.updated_at,
+    case_title: a.case_title,
+    case_number: a.case_number,
+    case_status: a.case_status,
+  }))
+},
+
+updateCaseActivity: async (
+  activityId: string,
+  updates: Partial<CaseActivityCreatePayload>,
+): Promise<CaseActivityDetails> => {
+  // Convert activity_date from ISO string to proper format for backend
+  const formattedUpdates = { ...updates }
+  if (formattedUpdates.activity_date) {
+    // Ensure the date is in the correct format for the backend
+    const date = new Date(formattedUpdates.activity_date)
+    // Format as YYYY-MM-DDTHH:mm:ss.sssZ for backend compatibility
+    formattedUpdates.activity_date = date.toISOString().slice(0, 19) + 'Z'
+  }
+  
+  const response = await authenticatedFetch(`${API_BASE_URL}/api/case-diary/${activityId}`, {
+    method: "PUT",
+    body: JSON.stringify(formattedUpdates),
+  })
+  return response
+},
+
+deleteCaseActivity: async (activityId: string): Promise<void> => {
+  await authenticatedFetch(`${API_BASE_URL}/api/case-diary/${activityId}`, {
+    method: "DELETE",
+  })
+},
+getAppointments: async (): Promise<AppointmentDashboard[]> => {
+  return authenticatedFetch(`${API_BASE_URL}/api/calendar/appointments`)
+},
+
+createAppointment: async (appointmentData: {
+  title: string
+  description?: string
+  start_date: string  // Changed from startDate
+  end_date: string    // Changed from endDate
+  type: "meeting" | "court" | "call" | "consultation"
+  client_id?: number  // Changed from clientId and made optional
+  location: string
+  attendees?: Array<{ name: string }>  // Changed format
+}): Promise<AppointmentDashboard> => {
+  const response = await authenticatedFetch(`${API_BASE_URL}/api/calendar/appointments`, {
+    method: "POST",
+    body: JSON.stringify({
+      title: appointmentData.title,
+      description: appointmentData.description,
+      start_date: appointmentData.start_date,
+      end_date: appointmentData.end_date,
+      type: appointmentData.type,
+      client_id: appointmentData.client_id ? Number(appointmentData.client_id) : undefined,
+      location: appointmentData.location,
+      attendees: appointmentData.attendees
+    }),
+  })
+  return response
+},
+
+updateAppointment: async (
+  appointmentId: number,
+  updates: {
+    title?: string
+    description?: string
+    startDate?: string
+    endDate?: string
+    type?: "meeting" | "court" | "call" | "consultation"
+    clientId?: string
+    location?: string
+    status?: "scheduled" | "completed" | "canceled"
+    attendees?: string[]
+  }
+): Promise<AppointmentDashboard> => {
+  const response = await authenticatedFetch(`${API_BASE_URL}/api/calendar/appointments/${appointmentId}`, {
+    method: "PUT",
+    body: JSON.stringify({
+      ...updates,
+      attendees: updates.attendees?.map(a => ({ name: a }))
+    }),
+  })
+  return response
+},
+
+deleteAppointment: async (appointmentId: number): Promise<void> => {
+  await authenticatedFetch(`${API_BASE_URL}/api/calendar/appointments/${appointmentId}`, {
+    method: 'DELETE',
+  });
+},
+getTeamMembers: async (): Promise<TeamMemberResponse[]> => {
+  return authenticatedFetch(`${API_BASE_URL}/api/team-members`)
+},
+
+createTeamMember: async (memberData: {
+  firstName: string
+  lastName: string
+  designation: string
+  city: string
+  email: string
+  mobile: string
+}): Promise<TeamMemberResponse> => {
+  return authenticatedFetch(`${API_BASE_URL}/api/team-members`, {
+    method: "POST",
+    body: JSON.stringify({
+      first_name: memberData.firstName,
+      last_name: memberData.lastName,
+      designation: memberData.designation,
+      city: memberData.city,
+      email: memberData.email,
+      mobile: memberData.mobile
+    }),
+  })
+},
+
+updateTeamMember: async (
+  memberId: number,
+  updates: {
+    designation?: string
+    city?: string
+    mobile?: string
+  }
+): Promise<TeamMemberResponse> => {
+  return authenticatedFetch(`${API_BASE_URL}/api/team-members/${memberId}`, {
+    method: "PUT",
+    body: JSON.stringify(updates),
+  })
+},
+
+deleteTeamMember: async (memberId: number): Promise<void> => {
+  await authenticatedFetch(`${API_BASE_URL}/api/team-members/${memberId}`, {
+    method: "DELETE",
+  })
+},
+// Document Operations
+getDocuments: async (params?: {
+  case_id?: number
+  appointment_id?: number
+  search?: string
+  skip?: number
+  limit?: number
+}): Promise<Document[]> => {
+  const queryParams = new URLSearchParams()
+  if (params?.case_id) queryParams.append('case_id', params.case_id.toString())
+  if (params?.appointment_id) queryParams.append('appointment_id', params.appointment_id.toString())
+  if (params?.search) queryParams.append('search', params.search)
+  if (params?.skip) queryParams.append('skip', params.skip.toString())
+  if (params?.limit) queryParams.append('limit', params.limit.toString())
+
+  return authenticatedFetch(`${API_BASE_URL}/api/documents?${queryParams.toString()}`)
+},
+
+uploadDocument: async (payload: DocumentUploadPayload): Promise<Document> => {
+  const formData = new FormData()
+  formData.append('file', payload.file)
+  formData.append('title', payload.title)
+  if (payload.description) formData.append('description', payload.description)
+  if (payload.case_id) formData.append('case_id', payload.case_id.toString())
+  if (payload.appointment_id) formData.append('appointment_id', payload.appointment_id.toString())
+  if (payload.client_id) formData.append('client_id', payload.client_id.toString())
+
+  return authenticatedFetch(`${API_BASE_URL}/api/documents`, {
+    method: 'POST',
+    body: formData,
+    headers: {
+      // Note: Don't set Content-Type header when using FormData
+      // The browser will set it automatically with the correct boundary
+    },
+  })
+},
+
+deleteDocument: async (documentId: number): Promise<void> => {
+  await authenticatedFetch(`${API_BASE_URL}/api/documents/${documentId}`, {
+    method: 'DELETE',
+  })
+},
+
+downloadDocument: async (documentId: number): Promise<Blob> => {
+  const response = await fetch(`${API_BASE_URL}/api/documents/${documentId}/download`, {
+    headers: {
+      Authorization: `Bearer ${getAuthToken()}`,
+    },
+  })
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({ detail: "An unknown error occurred" }))
+    throw new Error(errorData.detail || `HTTP error! status: ${response.status}`)
+  }
+
+  return response.blob()
+},
+// Add this to your dataService object in data-service.ts
+getNotifications: async (userId?: string): Promise<Notification[]> => {
+  return authenticatedFetch(`${API_BASE_URL}/api/notifications`);
+},
+
+  markNotificationAsRead: async (notificationId: string): Promise<void> => {
+    return authenticatedFetch(`${API_BASE_URL}/api/notifications/${notificationId}/read`, {
+      method: "PUT",
+    })
+  },
+
+  markAllNotificationsAsRead: async (): Promise<void> => {
+    return authenticatedFetch(`${API_BASE_URL}/api/notifications/read-all`, {
+      method: "PUT",
+    })
+  },
+
+
+getClientById: async (clientId: string): Promise<ClientDashboard> => {
+  return authenticatedFetch(`${API_BASE_URL}/api/clients/${clientId}`);
+},
+
+createClient: async (clientData: {
+  name: string
+  email: string
+  phone: string
+  address: string
+  company?: string
+}): Promise<ClientDashboard> => {
+  return authenticatedFetch(`${API_BASE_URL}/api/clients/`, {  // Note the trailing slash
+    method: "POST",
+    body: JSON.stringify({
+      name: clientData.name,
+      email: clientData.email,
+      phone: clientData.phone,
+      address: clientData.address,
+      company: clientData.company || null, // Send null instead of undefined
+    }),
+  })
+},
+
+updateClient: async (
+  clientId: number,
+  updates: {
+    name?: string;
+    email?: string;
+    phone?: string;
+    address?: string;
+    company?: string;
+  }
+): Promise<ClientDashboard> => {
+  return authenticatedFetch(`${API_BASE_URL}/api/clients/${clientId}`, {
+    method: "PUT",
+    body: JSON.stringify(updates),
+  });
+},
+
+deleteClient: async (clientId: number): Promise<void> => {
+  await authenticatedFetch(`${API_BASE_URL}/api/clients/${clientId}`, {
+    method: "DELETE",
+  });
+},
+  // Task Operations
+  getTasks: async (params?: {
+    status?: "pending" | "upcoming" | "completed"
+    case_id?: number
+    is_private?: boolean
+    start_date?: string
+    end_date?: string
+    skip?: number
+    limit?: number
+  }): Promise<Task[]> => {
+    const queryParams = new URLSearchParams()
+    if (params?.status) queryParams.append('status', params.status)
+    if (params?.case_id) queryParams.append('case_id', params.case_id.toString())
+    if (params?.is_private !== undefined) queryParams.append('is_private', params.is_private.toString())
+    if (params?.start_date) queryParams.append('start_date', params.start_date)
+    if (params?.end_date) queryParams.append('end_date', params.end_date)
+    if (params?.skip) queryParams.append('skip', params.skip.toString())
+    if (params?.limit) queryParams.append('limit', params.limit.toString())
+
+    return authenticatedFetch(`${API_BASE_URL}/api/tasks?${queryParams.toString()}`)
+  },
+
+  createTask: async (taskData: TaskCreatePayload): Promise<Task> => {
+    return authenticatedFetch(`${API_BASE_URL}/api/tasks`, {
+      method: "POST",
+      body: JSON.stringify(taskData),
+    })
+  },
+
+  updateTask: async (taskId: number, updates: Partial<TaskCreatePayload>): Promise<Task> => {
+    return authenticatedFetch(`${API_BASE_URL}/api/tasks/${taskId}`, {
+      method: "PUT",
+      body: JSON.stringify(updates),
+    })
+  },
+
+  deleteTask: async (taskId: number): Promise<void> => {
+    await authenticatedFetch(`${API_BASE_URL}/api/tasks/${taskId}`, {
+      method: "DELETE",
+    })
+  },
+
+  // Invoice Operations
+  getInvoices: async (): Promise<Invoice[]> => {
+    return authenticatedFetch(`${API_BASE_URL}/api/invoices`)
+  },
+
+  createInvoice: async (invoiceData: InvoiceCreatePayload): Promise<Invoice> => {
+    return authenticatedFetch(`${API_BASE_URL}/api/invoices`, {
+      method: "POST",
+      body: JSON.stringify(invoiceData),
+    })
+  },
+
+  updateInvoice: async (invoiceId: number, invoiceData: Partial<InvoiceCreatePayload>): Promise<Invoice> => {
+    return authenticatedFetch(`${API_BASE_URL}/api/invoices/${invoiceId}`, {
+      method: "PUT",
+      body: JSON.stringify(invoiceData),
+    })
+  },
+
+  deleteInvoice: async (invoiceId: number): Promise<void> => {
+    await authenticatedFetch(`${API_BASE_URL}/api/invoices/${invoiceId}`, {
+      method: "DELETE",
+    })
+  },
+
+  // Case Operations (for billing page)
+  getCases: async (): Promise<CaseDashboard[]> => {
+    return authenticatedFetch(`${API_BASE_URL}/api/dashboard/cases?limit=100`)
+  },
+
+  // Settings Operations
+  getUserProfile: async (): Promise<any> => {
+    return authenticatedFetch(`${API_BASE_URL}/api/settings/profile`)
+  },
+
+  updateUserProfile: async (profileData: {
+    name: string
+    email: string
+    phone?: string
+    address?: string
+    specialization?: string
+    barNumber?: string
+    yearsOfExperience?: number
+  }): Promise<any> => {
+    return authenticatedFetch(`${API_BASE_URL}/api/settings/profile`, {
+      method: "PUT",
+      body: JSON.stringify(profileData),
+    })
+  },
+
+  changePassword: async (passwordData: {
+    current_password: string
+    new_password: string
+    confirm_password: string
+  }): Promise<any> => {
+    return authenticatedFetch(`${API_BASE_URL}/api/settings/password`, {
+      method: "PUT",
+      body: JSON.stringify(passwordData),
+    })
+  },
+
+  getUserPreferences: async (): Promise<any> => {
+    return authenticatedFetch(`${API_BASE_URL}/api/settings/preferences`)
+  },
+
+  updateUserPreferences: async (preferences: {
+    notification_settings?: {
+      email_notifications?: boolean
+      push_notifications?: boolean
+      case_updates?: boolean
+      appointment_reminders?: boolean
+      invoice_alerts?: boolean
+      team_updates?: boolean
+    }
+    appearance_settings?: {
+      theme?: string
+      language?: string
+      timezone?: string
+      date_format?: string
+    }
+  }): Promise<any> => {
+    return authenticatedFetch(`${API_BASE_URL}/api/settings/preferences`, {
+      method: "PUT",
+      body: JSON.stringify(preferences),
+    })
+  },
+};

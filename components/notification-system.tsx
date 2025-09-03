@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { dataService, type Notification } from "@/lib/data-service"
 import { useRouter } from "next/navigation"
+import { useAuth } from "@/contexts/auth-context"
 
 interface NotificationSystemProps {
   userId: string
@@ -18,24 +19,44 @@ export function NotificationSystem({ userId }: NotificationSystemProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const router = useRouter()
+  const { user } = useAuth()
 
   useEffect(() => {
-    loadNotifications()
-  }, [userId])
+    // Only load notifications if we have a valid userId, user is authenticated, and user exists
+    if (userId && userId !== "1" && user) {
+      loadNotifications()
+    }
+  }, [userId, user])
 
   const loadNotifications = async () => {
+    // Check if user is authenticated before making the request
+    if (!user) {
+      console.log("User not authenticated, skipping notification load")
+      return
+    }
+
     try {
       setLoading(true)
       const data = await dataService.getNotifications(userId)
       setNotifications(data)
     } catch (error) {
       console.error("Error loading notifications:", error)
+      // If it's an authentication error, don't show it as an error
+      if (error instanceof Error && error.message.includes("Not authenticated")) {
+        console.log("User not authenticated, skipping notification load")
+      }
     } finally {
       setLoading(false)
     }
   }
 
   const markAsRead = async (id: string) => {
+    // Check if user is authenticated before making the request
+    if (!user) {
+      console.log("User not authenticated, skipping mark as read")
+      return
+    }
+
     try {
       await dataService.markNotificationAsRead(id)
       setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)))
@@ -45,6 +66,12 @@ export function NotificationSystem({ userId }: NotificationSystemProps) {
   }
 
   const markAllAsRead = async () => {
+    // Check if user is authenticated before making the request
+    if (!user) {
+      console.log("User not authenticated, skipping mark all as read")
+      return
+    }
+
     try {
       const unreadNotifications = notifications.filter((n) => !n.read)
       await Promise.all(unreadNotifications.map((n) => dataService.markNotificationAsRead(n.id)))
@@ -80,6 +107,11 @@ export function NotificationSystem({ userId }: NotificationSystemProps) {
   }
 
   const unreadCount = notifications.filter((n) => !n.read).length
+
+  // Don't render the notification system if user is not authenticated
+  if (!user) {
+    return null
+  }
 
   return (
     <div className="relative">

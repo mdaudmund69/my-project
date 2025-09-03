@@ -24,15 +24,15 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import ProtectedRoute from "@/components/protected-route"
-import { dataService, type Client, type Case } from "@/lib/data-service"
+import { dataService, type ClientDashboard, type CaseDashboard } from "@/lib/data-service"
 
 export default function ClientDetailPage() {
   const params = useParams()
   const router = useRouter()
   const clientId = params.id as string
 
-  const [client, setClient] = useState<Client | null>(null)
-  const [clientCases, setClientCases] = useState<Case[]>([])
+  const [client, setClient] = useState<ClientDashboard | null>(null)
+  const [clientCases, setClientCases] = useState<CaseDashboard[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -47,7 +47,7 @@ export default function ClientDetailPage() {
 
       // Get all clients and find the specific one
       const clients = await dataService.getClients()
-      const foundClient = clients.find((c) => c.id === clientId)
+      const foundClient = clients.find((c) => c.client_id.toString() === clientId)
 
       if (!foundClient) {
         setError("Client not found")
@@ -57,8 +57,8 @@ export default function ClientDetailPage() {
       setClient(foundClient)
 
       // Get all cases and filter by client
-      const allCases = await dataService.getCases()
-      const clientCases = allCases.filter((c) => c.client.id === clientId)
+      const allCases = await dataService.getAllCases()
+      const clientCases = allCases.filter((c) => c.client.client_id.toString() === clientId)
       setClientCases(clientCases)
     } catch (error) {
       console.error("Error loading client data:", error)
@@ -173,7 +173,7 @@ export default function ClientDetailPage() {
                       {client.company}
                     </p>
                   )}
-                  <p className="text-slate-500 text-sm mt-1">Client since {formatDate(client.dateAdded)}</p>
+                  <p className="text-slate-500 text-sm mt-1">Client since {formatDate(client.dateAdded || '')}</p>
                 </div>
               </div>
 
@@ -345,12 +345,12 @@ export default function ClientDetailPage() {
                   ) : (
                     <div className="space-y-4">
                       {clientCases.map((caseItem) => (
-                        <Card key={caseItem.id} className="hover:shadow-md transition-shadow cursor-pointer">
+                        <Card key={caseItem.case_id} className="hover:shadow-md transition-shadow cursor-pointer">
                           <CardContent className="p-6">
                             <div className="flex items-start justify-between mb-4">
                               <div>
                                 <h4 className="font-semibold text-slate-800 mb-1">{caseItem.title}</h4>
-                                <p className="text-sm text-slate-500">Case #{caseItem.caseNumber}</p>
+                                <p className="text-sm text-slate-500">Case #{caseItem.case_number}</p>
                               </div>
                               <div className="flex items-center gap-2">
                                 <Badge className={getStatusColor(caseItem.status)}>{caseItem.status}</Badge>

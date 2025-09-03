@@ -1,7 +1,5 @@
 "use client"
 
-import type React from "react"
-
 import { useState, useEffect } from "react"
 import { CalendarIcon, Plus, ChevronLeft, ChevronRight, Clock, MapPin, Users, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -18,18 +16,20 @@ import {
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import ProtectedRoute from "@/components/protected-route"
-import { dataService, type Appointment, type Client } from "@/lib/data-service"
+import { dataService, type AppointmentDashboard, type ClientDashboard } from "@/lib/data-service"
 import { validateForm, type ValidationErrors } from "@/lib/validation"
+import { useToast } from "@/components/ui/use-toast"
 
 export default function CalendarPage() {
   const [currentDate, setCurrentDate] = useState(new Date())
   const [view, setView] = useState<"month" | "week" | "day">("month")
-  const [appointments, setAppointments] = useState<Appointment[]>([])
-  const [clients, setClients] = useState<Client[]>([])
+  const [appointments, setAppointments] = useState<AppointmentDashboard[]>([])
+  const [clients, setClients] = useState<ClientDashboard[]>([])
   const [loading, setLoading] = useState(true)
   const [showCreateDialog, setShowCreateDialog] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
   const [filterType, setFilterType] = useState<string>("all")
+  const { toast } = useToast()
 
   const [formData, setFormData] = useState({
     title: "",
@@ -37,7 +37,7 @@ export default function CalendarPage() {
     startDate: "",
     endDate: "",
     type: "meeting" as const,
-    clientId: "",
+    clientId: "0",
     location: "",
     attendees: "",
   })
@@ -58,52 +58,95 @@ export default function CalendarPage() {
       setClients(clientsData)
     } catch (error) {
       console.error("Error loading calendar data:", error)
+      toast({
+        title: "Error",
+        description: "Failed to load calendar data",
+        variant: "destructive",
+      })
     } finally {
       setLoading(false)
     }
   }
 
   const handleCreateAppointment = async (e: React.FormEvent) => {
-    e.preventDefault()
-
+    e.preventDefault();
+  
     const validationRules = {
       title: { required: true, minLength: 3 },
       startDate: { required: true },
       endDate: { required: true },
       location: { required: true },
-    }
-
-    const validationErrors = validateForm(formData, validationRules)
-
+    };
+  
+    const validationErrors = validateForm(formData, validationRules);
+  
     if (Object.keys(validationErrors).length > 0) {
-      setErrors(validationErrors)
-      return
+      setErrors(validationErrors);
+      return;
     }
-
+  
     try {
       const newAppointment = await dataService.createAppointment({
-        ...formData,
+        title: formData.title,
+        description: formData.description,
+        start_date: formData.startDate,
+        end_date: formData.endDate,
+        type: formData.type,
+        client_id: formData.clientId === "0" ? undefined : Number(formData.clientId),
+        location: formData.location,
         attendees: formData.attendees
           .split(",")
           .map((a) => a.trim())
-          .filter(Boolean),
-      })
-
-      setAppointments([...appointments, newAppointment])
-      setShowCreateDialog(false)
-      setFormData({
-        title: "",
-        description: "",
-        startDate: "",
-        endDate: "",
-        type: "meeting",
-        clientId: "",
-        location: "",
-        attendees: "",
-      })
-      setErrors({})
+          .filter(Boolean)
+          .map(name => ({ name }))
+      });
+  
+      setAppointments([...appointments, newAppointment]);
+      setShowCreateDialog(false);
+      resetForm();
+      toast({
+        title: "Success",
+        description: "Appointment created successfully",
+      });
     } catch (error) {
-      console.error("Error creating appointment:", error)
+      console.error("Error creating appointment:", error);
+      toast({
+        title: "Error",
+        description: "Failed to create appointment",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const resetForm = () => {
+    setFormData({
+      title: "",
+      description: "",
+      startDate: "",
+      endDate: "",
+      type: "meeting",
+      clientId: "0",
+      location: "",
+      attendees: "",
+    });
+    setErrors({});
+  }
+
+  const handleDeleteAppointment = async (appointmentId: number) => {
+    try {
+      await dataService.deleteAppointment(appointmentId)
+      setAppointments(appointments.filter(a => a.appointment_id !== appointmentId))
+      toast({
+        title: "Success",
+        description: "Appointment deleted successfully",
+      });
+    } catch (error) {
+      console.error("Error deleting appointment:", error)
+      toast({
+        title: "Error",
+        description: "Failed to delete appointment",
+        variant: "destructive",
+      });
     }
   }
 
@@ -139,7 +182,7 @@ export default function CalendarPage() {
 
   const getAppointmentsForDate = (date: Date) => {
     return appointments.filter((apt) => {
-      const aptDate = new Date(apt.startDate)
+      const aptDate = new Date(apt.start_date)
       return aptDate.toDateString() === date.toDateString()
     })
   }
@@ -147,7 +190,7 @@ export default function CalendarPage() {
   const filteredAppointments = appointments.filter((apt) => {
     const matchesSearch =
       apt.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      apt.description.toLowerCase().includes(searchTerm.toLowerCase())
+      apt.description?.toLowerCase().includes(searchTerm.toLowerCase())
     const matchesFilter = filterType === "all" || apt.type === filterType
     return matchesSearch && matchesFilter
   })
@@ -311,8 +354,9 @@ export default function CalendarPage() {
                               <SelectValue placeholder="Select client" />
                             </SelectTrigger>
                             <SelectContent>
+                              <SelectItem value="0">None</SelectItem>
                               {clients.map((client) => (
-                                <SelectItem key={client.id} value={client.id}>
+                                <SelectItem key={client.client_id} value={client.client_id.toString()}>
                                   {client.name}
                                 </SelectItem>
                               ))}
@@ -344,7 +388,10 @@ export default function CalendarPage() {
                       </div>
 
                       <div className="flex justify-end gap-3">
-                        <Button type="button" variant="outline" onClick={() => setShowCreateDialog(false)}>
+                        <Button type="button" variant="outline" onClick={() => {
+                          setShowCreateDialog(false);
+                          resetForm();
+                        }}>
                           Cancel
                         </Button>
                         <Button type="submit">Create Appointment</Button>
@@ -433,7 +480,7 @@ export default function CalendarPage() {
                             .slice(0, 2)
                             .map((apt) => (
                               <div
-                                key={apt.id}
+                                key={apt.appointment_id}
                                 className={`text-xs p-1 rounded truncate cursor-pointer ${
                                   apt.type === "court"
                                     ? "bg-red-100 text-red-800"
@@ -443,7 +490,7 @@ export default function CalendarPage() {
                                 }`}
                                 title={apt.title}
                               >
-                                {formatTime(apt.startDate)} {apt.title}
+                                {formatTime(apt.start_date)} {apt.title}
                               </div>
                             ))}
                           {getAppointmentsForDate(date).length > 2 && (
@@ -468,7 +515,7 @@ export default function CalendarPage() {
             <div className="divide-y divide-slate-200">
               {filteredAppointments.length > 0 ? (
                 filteredAppointments.map((appointment) => (
-                  <div key={appointment.id} className="p-6 hover:bg-slate-50 transition-colors">
+                  <div key={appointment.appointment_id} className="p-6 hover:bg-slate-50 transition-colors">
                     <div className="flex items-start justify-between">
                       <div className="flex-1">
                         <div className="flex items-center gap-3 mb-2">
@@ -502,16 +549,16 @@ export default function CalendarPage() {
                         <div className="flex flex-wrap items-center gap-4 text-sm text-slate-500">
                           <div className="flex items-center">
                             <Clock className="h-4 w-4 mr-1" />
-                            {formatTime(appointment.startDate)} - {formatTime(appointment.endDate)}
+                            {formatTime(appointment.start_date)} - {formatTime(appointment.end_date || appointment.start_date)}
                           </div>
                           <div className="flex items-center">
                             <MapPin className="h-4 w-4 mr-1" />
                             {appointment.location}
                           </div>
-                          {appointment.attendees.length > 0 && (
+                          {appointment.attendees_count > 0 && (
                             <div className="flex items-center">
                               <Users className="h-4 w-4 mr-1" />
-                              {appointment.attendees.length} attendee(s)
+                              {appointment.attendees_count} attendee(s)
                             </div>
                           )}
                         </div>
@@ -521,7 +568,11 @@ export default function CalendarPage() {
                         <Button variant="outline" size="sm">
                           Edit
                         </Button>
-                        <Button variant="outline" size="sm">
+                        <Button 
+                          variant="outline" 
+                          size="sm"
+                          onClick={() => handleDeleteAppointment(appointment.appointment_id)}
+                        >
                           Cancel
                         </Button>
                       </div>

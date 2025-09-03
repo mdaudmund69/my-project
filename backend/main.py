@@ -1,294 +1,123 @@
-from fastapi import FastAPI, HTTPException, Depends
-from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import create_engine, Column, Integer, String, DateTime, Boolean, Text, ForeignKey
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker, Session, relationship
-from pydantic import BaseModel
-from datetime import datetime
-from typing import List, Optional
+import logging
 import os
-from passlib.context import CryptContext
-import jwt
+import traceback
+from datetime import timedelta, date
+from typing import Optional, List, Dict, Any
 
-# Database setup
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://user:password@localhost/legalmentor")
-engine = create_engine(DATABASE_URL)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-Base = declarative_base()
+import httpx
+from dotenv import load_dotenv
+from fastapi import FastAPI, Depends, HTTPException, status, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app import crud, models, schemas,  database
+from app.database import engine, get_db
+
+# Import routers
+from app.routers import auth, cases, clients, calendar, team_members, documents, case_diary, tasks, invoices, dashboard, chat, notifications, settings
+
+# Load environment variables
+load_dotenv()
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+# Logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+# Initialize DB
+try:
+    models.Base.metadata.create_all(bind=engine)
+    logger.info("Database tables created successfully")
+except Exception as e:
+    logger.error(f"Error creating database tables: {e}")
+    logger.error(traceback.format_exc())
+    raise
 
 # FastAPI app
-app = FastAPI(title="LegalMentor API", version="1.0.0")
+app = FastAPI(
+    title="Legal Mentor API",
+    description="A comprehensive legal practice management system",
+    version="1.0.0",
+    docs_url="/docs",
+    redoc_url="/redoc",
+)
 
-# CORS middleware
+# CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],  # Next.js dev server
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Password hashing
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+# Include routers
+app.include_router(auth.router)
+app.include_router(chat.router)
+app.include_router(dashboard.router)
+app.include_router(cases.router)
+app.include_router(clients.router)
+app.include_router(case_diary.router)
+app.include_router(calendar.router)
+app.include_router(team_members.router)
+app.include_router(documents.router)
+app.include_router(notifications.router)
+app.include_router(tasks.router)
+app.include_router(invoices.router)
+app.include_router(settings.router)
+# ====================
+# PYDANTIC MODELS (Moved to schemas.py where appropriate)
+# ====================
 
-# Database Models
-class User(Base):
-    __tablename__ = "users"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, nullable=False)
-    email = Column(String, unique=True, index=True, nullable=False)
-    password_hash = Column(String, nullable=False)
-    account_type = Column(String, nullable=False)  # lawyer, client, admin
-    phone = Column(String)
-    company = Column(String)
-    specialization = Column(String)
-    bar_number = Column(String)
-    is_active = Column(Boolean, default=True)
-    is_email_verified = Column(Boolean, default=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
-    # Relationships
-    cases = relationship("Case", back_populates="client")
-    appointments = relationship("Appointment", back_populates="client")
-
-class Case(Base):
-    __tablename__ = "cases"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    case_number = Column(String, unique=True, index=True)
-    title = Column(String, nullable=False)
-    description = Column(Text)
-    status = Column(String, default="active")  # active, pending, completed, on-hold
-    priority = Column(String, default="medium")  # high, medium, low
-    category = Column(String)
-    court = Column(String)
-    client_id = Column(Integer, ForeignKey("users.id"))
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    next_hearing = Column(DateTime)
-    
-    # Relationships
-    client = relationship("User", back_populates="cases")
-    documents = relationship("Document", back_populates="case")
-    activities = relationship("Activity", back_populates="case")
-
-class Document(Base):
-    __tablename__ = "documents"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, nullable=False)
-    file_path = Column(String, nullable=False)
-    file_type = Column(String)
-    file_size = Column(Integer)
-    case_id = Column(Integer, ForeignKey("cases.id"))
-    uploaded_by = Column(Integer, ForeignKey("users.id"))
-    created_at = Column(DateTime, default=datetime.utcnow)
-    
-    # Relationships
-    case = relationship("Case", back_populates="documents")
-
-class Activity(Base):
-    __tablename__ = "activities"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    title = Column(String, nullable=False)
-    description = Column(Text)
-    activity_type = Column(String)  # meeting, call, document, court, research
-    case_id = Column(Integer, ForeignKey("cases.id"))
-    user_id = Column(Integer, ForeignKey("users.id"))
-    created_at = Column(DateTime, default=datetime.utcnow)
-    scheduled_at = Column(DateTime)
-    duration = Column(Integer)  # in minutes
-    billable = Column(Boolean, default=False)
-    
-    # Relationships
-    case = relationship("Case", back_populates="activities")
-
-class Appointment(Base):
-    __tablename__ = "appointments"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    title = Column(String, nullable=False)
-    description = Column(Text)
-    start_date = Column(DateTime, nullable=False)
-    end_date = Column(DateTime, nullable=False)
-    appointment_type = Column(String)  # meeting, court, call, consultation
-    client_id = Column(Integer, ForeignKey("users.id"))
-    case_id = Column(Integer, ForeignKey("cases.id"))
-    location = Column(String)
-    status = Column(String, default="scheduled")  # scheduled, completed, cancelled
-    created_at = Column(DateTime, default=datetime.utcnow)
-    
-    # Relationships
-    client = relationship("User", back_populates="appointments")
-
-# Pydantic Models
-class UserCreate(BaseModel):
+class UserRegistration(BaseModel):
     name: str
     email: str
     password: str
-    account_type: str
-    phone: Optional[str] = None
-    company: Optional[str] = None
+    accountType: models.AccountType # Use the Enum
+    barNumber: Optional[str] = None
     specialization: Optional[str] = None
-    bar_number: Optional[str] = None
+    yearsOfExperience: Optional[int] = None
+    phoneNumber: Optional[str] = None
+    address: Optional[str] = None # Added for client registration
 
-class UserResponse(BaseModel):
-    id: int
-    name: str
-    email: str
-    account_type: str
-    phone: Optional[str]
-    company: Optional[str]
-    specialization: Optional[str]
-    bar_number: Optional[str]
-    is_active: bool
-    is_email_verified: bool
-    created_at: datetime
-    
-    class Config:
-        from_attributes = True
+# ====================
+# ROOT & HEALTH CHECK ROUTES
+# ====================
 
-class CaseCreate(BaseModel):
-    title: str
-    description: Optional[str] = None
-    category: Optional[str] = None
-    court: Optional[str] = None
-    client_id: int
-    priority: str = "medium"
+@app.get("/")
+def read_root():
+    return {"message": "LegalMentor API is running", "version": "1.0.0"}
 
-class CaseResponse(BaseModel):
-    id: int
-    case_number: str
-    title: str
-    description: Optional[str]
-    status: str
-    priority: str
-    category: Optional[str]
-    court: Optional[str]
-    client_id: int
-    created_at: datetime
-    updated_at: datetime
-    next_hearing: Optional[datetime]
-    
-    class Config:
-        from_attributes = True
+@app.get("/health")
+def health_check():
+    return {"status": "healthy", "service": "LegalMentor API"}
 
-# Database dependency
-def get_db():
-    db = SessionLocal()
+@app.get("/test-db")
+def test_db(db: Session = Depends(get_db)):
     try:
-        yield db
-    finally:
-        db.close()
+        db.execute("SELECT 1")
+        return {"message": "Database connection successful"}
+    except Exception as e:
+        logger.error(f"Database connection failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Database connection failed: {str(e)}")
 
-# Utility functions
-def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
+# ====================
+# AI LEGAL MENTOR ENDPOINT (Moved to chat router)
+# ====================
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
-
-def generate_case_number() -> str:
-    from datetime import datetime
-    return f"CASE-{datetime.now().year}-{datetime.now().strftime('%m%d%H%M%S')}"
-
-# API Routes
-@app.post("/api/auth/register", response_model=UserResponse)
-async def register(user: UserCreate, db: Session = Depends(get_db)):
-    # Check if user exists
-    existing_user = db.query(User).filter(User.email == user.email).first()
-    if existing_user:
-        raise HTTPException(status_code=400, detail="Email already registered")
-    
-    # Create new user
-    hashed_password = hash_password(user.password)
-    db_user = User(
-        name=user.name,
-        email=user.email,
-        password_hash=hashed_password,
-        account_type=user.account_type,
-        phone=user.phone,
-        company=user.company,
-        specialization=user.specialization,
-        bar_number=user.bar_number
-    )
-    
-    db.add(db_user)
-    db.commit()
-    db.refresh(db_user)
-    
-    return db_user
-
-@app.post("/api/auth/login")
-async def login(email: str, password: str, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.email == email).first()
-    if not user or not verify_password(password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-    
-    # Generate JWT token
-    token_data = {"sub": str(user.id), "email": user.email}
-    token = jwt.encode(token_data, "secret_key", algorithm="HS256")
-    
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "user": UserResponse.from_orm(user)
-    }
-
-@app.get("/api/cases", response_model=List[CaseResponse])
-async def get_cases(db: Session = Depends(get_db)):
-    cases = db.query(Case).all()
-    return cases
-
-@app.post("/api/cases", response_model=CaseResponse)
-async def create_case(case: CaseCreate, db: Session = Depends(get_db)):
-    db_case = Case(
-        case_number=generate_case_number(),
-        title=case.title,
-        description=case.description,
-        category=case.category,
-        court=case.court,
-        client_id=case.client_id,
-        priority=case.priority
-    )
-    
-    db.add(db_case)
-    db.commit()
-    db.refresh(db_case)
-    
-    return db_case
-
-@app.get("/api/cases/{case_id}", response_model=CaseResponse)
-async def get_case(case_id: int, db: Session = Depends(get_db)):
-    case = db.query(Case).filter(Case.id == case_id).first()
-    if not case:
-        raise HTTPException(status_code=404, detail="Case not found")
-    return case
-
-@app.get("/api/users", response_model=List[UserResponse])
-async def get_users(db: Session = Depends(get_db)):
-    users = db.query(User).all()
-    return users
-
-@app.get("/api/dashboard/stats")
-async def get_dashboard_stats(db: Session = Depends(get_db)):
-    total_cases = db.query(Case).count()
-    active_cases = db.query(Case).filter(Case.status == "active").count()
-    total_clients = db.query(User).filter(User.account_type == "client").count()
-    
-    return {
-        "total_cases": total_cases,
-        "active_cases": active_cases,
-        "total_clients": total_clients,
-        "pending_cases": db.query(Case).filter(Case.status == "pending").count(),
-        "completed_cases": db.query(Case).filter(Case.status == "completed").count()
-    }
-
-# Create tables
-Base.metadata.create_all(bind=engine)
+# The /ask endpoint is now handled within the chat_router.py file
+# @app.post("/ask")
+# async def ask_question(request: QuestionRequest):
+#     """Ask a legal question to the AI mentor"""
+#     try:
+#         answer = await query_groq(request.question)
+#         return {"answer": answer}
+#     except Exception as e:
+#         logger.error(f"Error in ask_question: {e}")
+#         raise HTTPException(status_code=500, detail="Failed to process question")
 
 if __name__ == "__main__":
     import uvicorn

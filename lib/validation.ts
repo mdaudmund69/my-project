@@ -1,111 +1,76 @@
-export interface ValidationRule {
+export type ValidationErrors = {
+  [key: string]: string
+}
+
+type ValidationRule = {
   required?: boolean
   minLength?: number
   maxLength?: number
   pattern?: RegExp
-  custom?: (value: any) => string | null
+  message?: string
+  custom?: (value: string) => string | null
 }
 
-export interface ValidationRules {
+type ValidationRules = {
   [key: string]: ValidationRule
-}
-
-export interface ValidationErrors {
-  [key: string]: string
 }
 
 export const commonRules = {
   email: {
     required: true,
     pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
-    custom: (value: string) => {
-      if (value && !value.includes("@")) {
-        return "Please enter a valid email address"
-      }
-      return null
-    },
-  },
-  phone: {
-    pattern: /^[+]?[1-9][\d]{0,15}$/,
-    custom: (value: string) => {
-      if (value && value.length < 10) {
-        return "Phone number must be at least 10 digits"
-      }
-      return null
-    },
+    message: "Please enter a valid email address.",
   },
   password: {
     required: true,
-    minLength: 8,
-    custom: (value: string) => {
-      if (value && !/(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/.test(value)) {
-        return "Password must contain at least one uppercase letter, one lowercase letter, and one number"
-      }
-      return null
-    },
+    minLength: 6,
+    message: "Password must be at least 6 characters long.",
+  },
+  phone: {
+    pattern: /^\+?[0-9\s\-()]{7,20}$/,
+    message: "Please enter a valid phone number.",
   },
 }
 
-export const validateForm = (data: any, rules: ValidationRules): ValidationErrors => {
+export const validateForm = (formData: Record<string, any>, rules: ValidationRules): ValidationErrors => {
   const errors: ValidationErrors = {}
 
-  Object.keys(rules).forEach((field) => {
+  for (const field in rules) {
+    const value = formData[field]
     const rule = rules[field]
-    const value = data[field]
 
-    if (rule.required && (!value || value.toString().trim() === "")) {
-      errors[field] = `${field.charAt(0).toUpperCase() + field.slice(1)} is required`
-      return
+    if (rule.required && (value === null || value === undefined || String(value).trim() === "")) {
+      errors[field] = rule.message || `${field.replace(/([A-Z])/g, " $1").toLowerCase()} is required.`
+      continue
     }
 
-    if (value && rule.minLength && value.toString().length < rule.minLength) {
-      errors[field] = `${field.charAt(0).toUpperCase() + field.slice(1)} must be at least ${rule.minLength} characters`
-      return
-    }
-
-    if (value && rule.maxLength && value.toString().length > rule.maxLength) {
+    if (rule.minLength && String(value).length < rule.minLength) {
       errors[field] =
-        `${field.charAt(0).toUpperCase() + field.slice(1)} must be no more than ${rule.maxLength} characters`
-      return
+        rule.message ||
+        `${field.replace(/([A-Z])/g, " $1").toLowerCase()} must be at least ${rule.minLength} characters.`
+      continue
     }
 
-    if (value && rule.pattern && !rule.pattern.test(value.toString())) {
-      errors[field] = `${field.charAt(0).toUpperCase() + field.slice(1)} format is invalid`
-      return
+    if (rule.maxLength && String(value).length > rule.maxLength) {
+      errors[field] =
+        rule.message ||
+        `${field.replace(/([A-Z])/g, " $1").toLowerCase()} must be no more than ${rule.maxLength} characters.`
+      continue
+    }
+
+    if (rule.pattern && !rule.pattern.test(String(value))) {
+      errors[field] = rule.message || `Please enter a valid ${field.replace(/([A-Z])/g, " $1").toLowerCase()}.`
+      continue
     }
 
     if (rule.custom) {
-      const customError = rule.custom(value)
+      const customError = rule.custom(String(value))
       if (customError) {
         errors[field] = customError
-        return
+        continue
       }
     }
-  })
+  }
 
   return errors
-}
-
-export const validateField = (value: any, rule: ValidationRule): string | null => {
-  if (rule.required && (!value || value.toString().trim() === "")) {
-    return "This field is required"
-  }
-
-  if (value && rule.minLength && value.toString().length < rule.minLength) {
-    return `Must be at least ${rule.minLength} characters`
-  }
-
-  if (value && rule.maxLength && value.toString().length > rule.maxLength) {
-    return `Must be no more than ${rule.maxLength} characters`
-  }
-
-  if (value && rule.pattern && !rule.pattern.test(value.toString())) {
-    return "Invalid format"
-  }
-
-  if (rule.custom) {
-    return rule.custom(value)
-  }
-
-  return null
 }

@@ -1,26 +1,67 @@
 "use client"
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Filter, Plus, Search, ArrowLeft } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import ProtectedRoute from "@/components/protected-route"
 import Link from "next/link"
 import { BreadcrumbNav } from "@/components/breadcrumb-nav"
-
-interface Case {
-  id: string
-  court: string
-  caseNumber: string
-  title: string
-  teamMembers: string[]
-  clients: string[]
-  hearingDate: string
-  stage: string
-}
+import { dataService, type CaseDashboard } from "@/lib/data-service"
 
 export default function CasesPage() {
-  const [cases] = useState<Case[]>([])
+  const [cases, setCases] = useState<CaseDashboard[]>([])
   const [searchTerm, setSearchTerm] = useState("")
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const fetchCases = async () => {
+      try {
+        setLoading(true)
+        const fetchedCases = await dataService.getAllCases()
+        setCases(fetchedCases)
+      } catch (err: any) {
+        console.error("Failed to fetch cases:", err)
+        setError(err.message || "Failed to load cases. Please try again.")
+      } finally {
+        setLoading(false)
+      }
+    }
+    fetchCases()
+  }, [])
+
+  const filteredCases = cases.filter(
+    (caseItem) =>
+      caseItem.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      caseItem.case_number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      caseItem.client.name.toLowerCase().includes(searchTerm.toLowerCase()),
+  )
+
+  if (loading) {
+    return (
+      <ProtectedRoute allowedRoles={["lawyer"]}>
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+          <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-indigo-600"></div>
+        </div>
+      </ProtectedRoute>
+    )
+  }
+
+  if (error) {
+    return (
+      <ProtectedRoute allowedRoles={["lawyer"]}>
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+          <div className="text-center text-red-600">
+            <p className="text-lg font-medium mb-2">Error loading cases:</p>
+            <p>{error}</p>
+            <Button onClick={() => window.location.reload()} className="mt-4">
+              Retry
+            </Button>
+          </div>
+        </div>
+      </ProtectedRoute>
+    )
+  }
 
   return (
     <ProtectedRoute allowedRoles={["lawyer"]}>
@@ -45,7 +86,7 @@ export default function CasesPage() {
           {/* Header */}
           <div className="flex flex-col space-y-4 sm:flex-row sm:items-center sm:justify-between sm:space-y-0 mb-6 sm:mb-8">
             <div>
-              <h1 className="text-2xl sm:text-3xl font-bold text-slate-800">Running Cases ({cases.length})</h1>
+              <h1 className="text-2xl sm:text-3xl font-bold text-slate-800">Running Cases ({filteredCases.length})</h1>
               <p className="text-slate-600 mt-1 text-sm sm:text-base">Manage and track your legal cases</p>
             </div>
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3">
@@ -79,7 +120,7 @@ export default function CasesPage() {
           <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
             {/* Mobile View */}
             <div className="block sm:hidden">
-              {cases.length === 0 ? (
+              {filteredCases.length === 0 ? (
                 <div className="p-6 text-center">
                   <div className="text-slate-500">
                     <div className="mb-4">
@@ -112,17 +153,19 @@ export default function CasesPage() {
                 </div>
               ) : (
                 <div className="divide-y divide-slate-200">
-                  {cases.map((caseItem) => (
-                    <div key={caseItem.id} className="p-4 hover:bg-slate-50 transition-colors">
+                  {filteredCases.map((caseItem) => (
+                    <div key={caseItem.case_id} className="p-4 hover:bg-slate-50 transition-colors">
                       <div className="space-y-3">
                         <div className="flex items-start justify-between">
                           <div className="flex-1 min-w-0">
                             <h3 className="font-medium text-slate-900 truncate">{caseItem.title}</h3>
-                            <p className="text-sm text-slate-500">Case: {caseItem.caseNumber}</p>
+                            <p className="text-sm text-slate-500">Case: {caseItem.case_number || "N/A"}</p>
                           </div>
-                          <Button variant="outline" size="sm" className="ml-2 flex-shrink-0 bg-transparent">
-                            View
-                          </Button>
+                          <Link href={`/cases/${caseItem.case_id}`}>
+                            <Button variant="outline" size="sm" className="ml-2 flex-shrink-0 bg-transparent">
+                              View
+                            </Button>
+                          </Link>
                         </div>
                         <div className="grid grid-cols-1 gap-2 text-sm">
                           <div>
@@ -130,20 +173,20 @@ export default function CasesPage() {
                             <span className="ml-2 text-slate-600">{caseItem.court}</span>
                           </div>
                           <div>
-                            <span className="font-medium text-slate-700">Team:</span>
-                            <span className="ml-2 text-slate-600">{caseItem.teamMembers.join(", ")}</span>
+                            <span className="font-medium text-slate-700">Client:</span>
+                            <span className="ml-2 text-slate-600">{caseItem.client.name}</span>
                           </div>
                           <div>
-                            <span className="font-medium text-slate-700">Clients:</span>
-                            <span className="ml-2 text-slate-600">{caseItem.clients.join(", ")}</span>
+                            <span className="font-medium text-slate-700">Status:</span>
+                            <span className="ml-2 text-slate-600">{caseItem.status}</span>
                           </div>
                           <div>
-                            <span className="font-medium text-slate-700">Hearing:</span>
-                            <span className="ml-2 text-slate-600">{caseItem.hearingDate}</span>
+                            <span className="font-medium text-slate-700">Priority:</span>
+                            <span className="ml-2 text-slate-600">{caseItem.priority}</span>
                           </div>
                           <div>
-                            <span className="font-medium text-slate-700">Stage:</span>
-                            <span className="ml-2 text-slate-600">{caseItem.stage}</span>
+                            <span className="font-medium text-slate-700">Next Hearing:</span>
+                            <span className="ml-2 text-slate-600">{caseItem.nextHearing || "Not scheduled"}</span>
                           </div>
                         </div>
                       </div>
@@ -168,16 +211,16 @@ export default function CasesPage() {
                       Title
                     </th>
                     <th className="px-4 lg:px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
-                      Team Member(s)
+                      Client
                     </th>
                     <th className="px-4 lg:px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
-                      Client(s) / External Advocate(s)
+                      Status
                     </th>
                     <th className="px-4 lg:px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
-                      Hearing Date
+                      Next Hearing
                     </th>
                     <th className="px-4 lg:px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
-                      Stage
+                      Priority
                     </th>
                     <th className="px-4 lg:px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">
                       Action(s)
@@ -185,7 +228,7 @@ export default function CasesPage() {
                   </tr>
                 </thead>
                 <tbody className="bg-white divide-y divide-slate-200">
-                  {cases.length === 0 ? (
+                  {filteredCases.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="px-6 py-16 text-center">
                         <div className="text-slate-500">
@@ -219,11 +262,11 @@ export default function CasesPage() {
                       </td>
                     </tr>
                   ) : (
-                    cases.map((caseItem) => (
-                      <tr key={caseItem.id} className="hover:bg-slate-50">
+                    filteredCases.map((caseItem) => (
+                      <tr key={caseItem.case_id} className="hover:bg-slate-50">
                         <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-sm text-slate-900">{caseItem.court}</td>
                         <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-sm text-slate-900">
-                          {caseItem.caseNumber}
+                          {caseItem.case_number || "N/A"}
                         </td>
                         <td className="px-4 lg:px-6 py-4 text-sm text-slate-900 max-w-xs">
                           <div className="truncate" title={caseItem.title}>
@@ -231,23 +274,25 @@ export default function CasesPage() {
                           </div>
                         </td>
                         <td className="px-4 lg:px-6 py-4 text-sm text-slate-900 max-w-xs">
-                          <div className="truncate" title={caseItem.teamMembers.join(", ")}>
-                            {caseItem.teamMembers.join(", ")}
+                          <div className="truncate" title={caseItem.client.name}>
+                            {caseItem.client.name}
                           </div>
                         </td>
                         <td className="px-4 lg:px-6 py-4 text-sm text-slate-900 max-w-xs">
-                          <div className="truncate" title={caseItem.clients.join(", ")}>
-                            {caseItem.clients.join(", ")}
+                          <div className="truncate" title={caseItem.status}>
+                            {caseItem.status}
                           </div>
                         </td>
                         <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-sm text-slate-900">
-                          {caseItem.hearingDate}
+                          {caseItem.nextHearing || "Not scheduled"}
                         </td>
-                        <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-sm text-slate-900">{caseItem.stage}</td>
+                        <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-sm text-slate-900">{caseItem.priority}</td>
                         <td className="px-4 lg:px-6 py-4 whitespace-nowrap text-sm text-slate-900">
-                          <Button variant="outline" size="sm">
-                            View
-                          </Button>
+                          <Link href={`/cases/${caseItem.case_id}`}>
+                            <Button variant="outline" size="sm">
+                              View
+                            </Button>
+                          </Link>
                         </td>
                       </tr>
                     ))

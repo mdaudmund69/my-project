@@ -1,7 +1,5 @@
 "use client"
 
-import type React from "react"
-
 import { useState, useEffect } from "react"
 import {
   Plus,
@@ -32,11 +30,11 @@ import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import ProtectedRoute from "@/components/protected-route"
-import { dataService, type Client } from "@/lib/data-service"
+import { dataService, type ClientDashboard } from "@/lib/data-service"
 import { validateForm, commonRules, type ValidationErrors } from "@/lib/validation"
 
 export default function ClientsPage() {
-  const [clients, setClients] = useState<Client[]>([])
+  const [clients, setClients] = useState<ClientDashboard[]>([])
   const [loading, setLoading] = useState(true)
   const [showCreateDialog, setShowCreateDialog] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
@@ -51,6 +49,7 @@ export default function ClientsPage() {
     company: "",
   })
   const [errors, setErrors] = useState<ValidationErrors>({})
+  const [formError, setFormError] = useState<string | null>(null)
 
   useEffect(() => {
     loadClients()
@@ -69,37 +68,86 @@ export default function ClientsPage() {
   }
 
   const handleCreateClient = async (e: React.FormEvent) => {
-    e.preventDefault()
-
-    const validationRules = {
-      name: { required: true, minLength: 2 },
-      email: commonRules.email,
-      phone: { required: true, ...commonRules.phone },
-      address: { required: true },
+    e.preventDefault();
+    setFormError('');
+    setErrors({});
+  
+    // Basic frontend validation
+    if (!formData.name || !formData.email || !formData.phone || !formData.address) {
+      setErrors({
+        ...(!formData.name && { name: 'Name is required' }),
+        ...(!formData.email && { email: 'Email is required' }),
+        ...(!formData.phone && { phone: 'Phone is required' }),
+        ...(!formData.address && { address: 'Address is required' }),
+      });
+      return;
     }
-
-    const validationErrors = validateForm(formData, validationRules)
-
-    if (Object.keys(validationErrors).length > 0) {
-      setErrors(validationErrors)
-      return
-    }
-
+  
     try {
-      const newClient = await dataService.createClient(formData)
-      setClients([...clients, newClient])
-      setShowCreateDialog(false)
-      setFormData({ name: "", email: "", phone: "", address: "", company: "" })
-      setErrors({})
+      const newClient = await dataService.createClient({
+        name: formData.name.trim(),
+        email: formData.email.trim(),
+        phone: formData.phone.trim(),
+        address: formData.address.trim(),
+        company: formData.company?.trim() || undefined
+      });
+  
+      // Success case
+      setClients([...clients, newClient]);
+      setShowCreateDialog(false);
+      setFormData({ name: '', email: '', phone: '', address: '', company: '' });
+      
     } catch (error) {
-      console.error("Error creating client:", error)
+      console.error('Client creation error:', error);
+      
+      if (error instanceof Error) {
+        // Handle backend validation errors
+        if (error.message.includes('Validation')) {
+          try {
+            const errorData = JSON.parse(error.message.split('Validation:')[1]);
+            const backendErrors: Record<string, string> = {};
+            
+            // Handle different error formats
+            if (Array.isArray(errorData)) {
+              errorData.forEach((err: any) => {
+                if (err.loc && err.msg) {
+                  const field = err.loc[err.loc.length - 1];
+                  backendErrors[field] = String(err.msg);
+                }
+              });
+            } else if (typeof errorData === 'object') {
+              Object.entries(errorData).forEach(([field, messages]) => {
+                backendErrors[field] = Array.isArray(messages) 
+                  ? messages.join(', ') 
+                  : String(messages);
+              });
+            }
+            
+            setErrors(backendErrors);
+          } catch (parseError) {
+            setFormError('Failed to process validation errors');
+          }
+        } else {
+          setFormError(String(error.message) || 'Failed to create client');
+        }
+      } else {
+        setFormError('An unknown error occurred');
+      }
     }
   }
-
   const handleInputChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }))
     if (errors[field]) {
       setErrors((prev) => ({ ...prev, [field]: "" }))
+    }
+  }
+
+  const handleDeleteClient = async (clientId: number) => {
+    try {
+      await dataService.deleteClient(clientId)
+      setClients(clients.filter(client => client.client_id !== clientId))
+    } catch (error) {
+      console.error("Error deleting client:", error)
     }
   }
 
@@ -130,7 +178,7 @@ export default function ClientsPage() {
         case "name":
           return a.name.localeCompare(b.name)
         case "dateAdded":
-          return new Date(b.dateAdded).getTime() - new Date(a.dateAdded).getTime()
+          return new Date(b.dateAdded || "").getTime() - new Date(a.dateAdded || "").getTime()
         case "totalBilled":
           return b.totalBilled - a.totalBilled
         default:
@@ -212,7 +260,7 @@ export default function ClientsPage() {
                           type="email"
                           value={formData.email}
                           onChange={(e) => handleInputChange("email", e.target.value)}
-                          placeholder="client@example.com"
+                          placeholder="Enter email address"
                           className={errors.email ? "border-red-500" : ""}
                         />
                         {errors.email && <p className="text-red-500 text-sm mt-1">{errors.email}</p>}
@@ -252,6 +300,13 @@ export default function ClientsPage() {
                         />
                         {errors.address && <p className="text-red-500 text-sm mt-1">{errors.address}</p>}
                       </div>
+
+                      {/* Form Error Display */}
+                      {formError && (
+                        <div className="bg-red-50 border border-red-200 rounded-md p-3">
+                          <p className="text-red-800 text-sm">{formError}</p>
+                        </div>
+                      )}
 
                       <div className="flex justify-end gap-3">
                         <Button type="button" variant="outline" onClick={() => setShowCreateDialog(false)}>
@@ -293,7 +348,7 @@ export default function ClientsPage() {
           {viewMode === "grid" ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {filteredAndSortedClients.map((client) => (
-                <Card key={client.id} className="hover:shadow-md transition-shadow">
+                <Card key={`client-grid-${client.client_id}`} className="hover:shadow-md transition-shadow">
                   <CardHeader className="pb-3">
                     <div className="flex items-start justify-between">
                       <div className="flex items-center">
@@ -314,7 +369,11 @@ export default function ClientsPage() {
                         <Button variant="ghost" size="sm">
                           <Edit className="h-4 w-4" />
                         </Button>
-                        <Button variant="ghost" size="sm">
+                        <Button 
+                          variant="ghost" 
+                          size="sm"
+                          onClick={() => handleDeleteClient(client.client_id)}
+                        >
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
@@ -330,12 +389,12 @@ export default function ClientsPage() {
                     <div className="flex items-center text-sm text-slate-600">
                       <Phone className="h-4 w-4 mr-2" />
                       <a href={`tel:${client.phone}`} className="hover:text-indigo-600">
-                        {client.phone}
+                        {client.phone || "N/A"}
                       </a>
                     </div>
                     <div className="flex items-start text-sm text-slate-600">
                       <MapPin className="h-4 w-4 mr-2 mt-0.5" />
-                      <span className="line-clamp-2">{client.address}</span>
+                      <span className="line-clamp-2">{client.address || "N/A"}</span>
                     </div>
 
                     <div className="pt-3 border-t border-slate-200">
@@ -345,7 +404,7 @@ export default function ClientsPage() {
                       </div>
                       <div className="flex justify-between items-center mb-3">
                         <span className="text-sm text-slate-500">Active Cases</span>
-                        <Badge variant="secondary">{client.cases.length}</Badge>
+                        <Badge variant="secondary">{client.cases_count}</Badge>
                       </div>
                       <div className="flex gap-2">
                         <Button size="sm" className="flex-1">
@@ -390,7 +449,7 @@ export default function ClientsPage() {
                   </thead>
                   <tbody className="bg-white divide-y divide-slate-200">
                     {filteredAndSortedClients.map((client) => (
-                      <tr key={client.id} className="hover:bg-slate-50">
+                      <tr key={`client-row-${client.client_id}`} className="hover:bg-slate-50">
                         <td className="px-6 py-4 whitespace-nowrap">
                           <div className="flex items-center">
                             <div className="w-10 h-10 bg-indigo-100 rounded-full flex items-center justify-center mr-4">
@@ -409,16 +468,16 @@ export default function ClientsPage() {
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
                           <div className="text-sm text-slate-900">{client.email}</div>
-                          <div className="text-sm text-slate-500">{client.phone}</div>
+                          <div className="text-sm text-slate-500">{client.phone || "N/A"}</div>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">
-                          <Badge variant="secondary">{client.cases.length}</Badge>
+                          <Badge variant="secondary">{client.cases_count}</Badge>
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-900">
                           {formatCurrency(client.totalBilled)}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500">
-                          {formatDate(client.dateAdded)}
+                          {formatDate(client.dateAdded || "")}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                           <div className="flex items-center justify-end gap-2">
@@ -430,6 +489,13 @@ export default function ClientsPage() {
                             </Button>
                             <Button variant="outline" size="sm">
                               <Edit className="h-4 w-4" />
+                            </Button>
+                            <Button 
+                              variant="outline" 
+                              size="sm"
+                              onClick={() => handleDeleteClient(client.client_id)}
+                            >
+                              <Trash2 className="h-4 w-4" />
                             </Button>
                           </div>
                         </td>

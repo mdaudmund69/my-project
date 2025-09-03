@@ -33,13 +33,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import ProtectedRoute from "@/components/protected-route"
-import { dataService, type Invoice, type Client, type Case } from "@/lib/data-service"
+import { dataService, type Invoice, type ClientDashboard, type CaseDashboard } from "@/lib/data-service"
 import { validateForm, type ValidationErrors } from "@/lib/validation"
 
 export default function BillingPage() {
   const [invoices, setInvoices] = useState<Invoice[]>([])
-  const [clients, setClients] = useState<Client[]>([])
-  const [cases, setCases] = useState<Case[]>([])
+  const [clients, setClients] = useState<ClientDashboard[]>([])
+  const [cases, setCases] = useState<CaseDashboard[]>([])
   const [loading, setLoading] = useState(true)
   const [showCreateDialog, setShowCreateDialog] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
@@ -95,7 +95,9 @@ export default function BillingPage() {
       const totalAmount = formData.items.reduce((sum, item) => sum + item.quantity * item.rate, 0)
 
       const newInvoice = await dataService.createInvoice({
-        ...formData,
+        clientId: formData.clientId,
+        caseId: formData.caseId || undefined,
+        dueDate: formData.dueDate,
         amount: totalAmount,
         items: formData.items.map((item, index) => ({
           id: (index + 1).toString(),
@@ -178,10 +180,10 @@ export default function BillingPage() {
   }
 
   const filteredInvoices = invoices.filter((invoice) => {
-    const client = clients.find((c) => c.id === invoice.clientId)
+    const client = clients.find((c) => c.client_id === invoice.client_id)
     const matchesSearch =
       client?.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      invoice.id.toLowerCase().includes(searchTerm.toLowerCase())
+      invoice.invoice_id.toString().toLowerCase().includes(searchTerm.toLowerCase())
     const matchesStatus = statusFilter === "all" || invoice.status === statusFilter
     return matchesSearch && matchesStatus
   })
@@ -240,11 +242,11 @@ export default function BillingPage() {
                             <SelectValue placeholder="Select client" />
                           </SelectTrigger>
                           <SelectContent>
-                            {clients.map((client) => (
-                              <SelectItem key={client.id} value={client.id}>
+                            {clients?.map((client) => (
+                              <SelectItem key={`client-${client.client_id}`} value={client.client_id.toString()}>
                                 {client.name}
                               </SelectItem>
-                            ))}
+                            )) || []}
                           </SelectContent>
                         </Select>
                         {errors.clientId && <p className="text-red-500 text-sm mt-1">{errors.clientId}</p>}
@@ -256,11 +258,11 @@ export default function BillingPage() {
                             <SelectValue placeholder="Select case" />
                           </SelectTrigger>
                           <SelectContent>
-                            {cases.map((caseItem) => (
-                              <SelectItem key={caseItem.id} value={caseItem.id}>
+                            {cases?.map((caseItem) => (
+                              <SelectItem key={`case-${caseItem.case_id}`} value={caseItem.case_id.toString()}>
                                 {caseItem.title}
                               </SelectItem>
-                            ))}
+                            )) || []}
                           </SelectContent>
                         </Select>
                       </div>
@@ -460,17 +462,17 @@ export default function BillingPage() {
                     </TableHeader>
                     <TableBody>
                       {filteredInvoices.map((invoice) => {
-                        const client = clients.find((c) => c.id === invoice.clientId)
+                        const client = clients.find((c) => c.client_id === invoice.client_id)
                         return (
-                          <TableRow key={invoice.id}>
-                            <TableCell className="font-medium">#{invoice.id}</TableCell>
+                          <TableRow key={invoice.invoice_id}>
+                            <TableCell className="font-medium">#{invoice.invoice_id}</TableCell>
                             <TableCell>{client?.name || "Unknown Client"}</TableCell>
                             <TableCell className="font-semibold">{formatCurrency(invoice.amount)}</TableCell>
                             <TableCell>
                               <Badge className={getStatusColor(invoice.status)}>{invoice.status}</Badge>
                             </TableCell>
-                            <TableCell>{formatDate(invoice.dueDate)}</TableCell>
-                            <TableCell>{formatDate(invoice.createdDate)}</TableCell>
+                            <TableCell>{formatDate(invoice.due_date)}</TableCell>
+                            <TableCell>{formatDate(invoice.created_at)}</TableCell>
                             <TableCell className="text-right">
                               <div className="flex items-center justify-end gap-2">
                                 <Button variant="outline" size="sm">

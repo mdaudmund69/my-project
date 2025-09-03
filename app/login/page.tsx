@@ -20,6 +20,9 @@ const Login = () => {
   // Redirect if already authenticated
   useEffect(() => {
     if (isAuthenticated && user) {
+      console.log("User authenticated:", user)
+      console.log("User account type:", user.accountType)
+      
       const returnUrl = searchParams.get("returnUrl")
       if (returnUrl) {
         router.push(decodeURIComponent(returnUrl))
@@ -27,15 +30,19 @@ const Login = () => {
         // Redirect based on user role
         switch (user.accountType) {
           case "lawyer":
+            console.log("Redirecting lawyer to dashboard")
             router.push("/dashboard")
             break
           case "client":
+            console.log("Redirecting client to chat")
             router.push("/chat")
             break
           case "admin":
+            console.log("Redirecting admin to admin")
             router.push("/admin")
             break
           default:
+            console.log("Redirecting to default page")
             router.push("/")
         }
       }
@@ -61,22 +68,45 @@ const Login = () => {
           } else {
             // Get user from localStorage as a fallback
             const currentUser = localStorage.getItem("currentUser")
+            console.log("Current user from localStorage:", currentUser)
+            
             if (currentUser) {
               const userData = JSON.parse(currentUser)
-              switch (userData.accountType) {
+              console.log("Parsed user data:", userData)
+              console.log("User account type from localStorage:", userData.accountType)
+              console.log("User account type type:", typeof userData.accountType)
+              console.log("All user data keys:", Object.keys(userData))
+              
+              // Also check the auth context user
+              console.log("Auth context user:", user)
+              console.log("Auth context user account type:", user?.accountType)
+              
+              // Use auth context user if available, otherwise fallback to localStorage
+              const userToCheck = user || userData
+              const accountType = userToCheck.accountType
+              
+              console.log("Final account type to use:", accountType)
+              console.log("Final account type type:", typeof accountType)
+              
+              switch (accountType) {
                 case "lawyer":
+                  console.log("Redirecting lawyer to dashboard (from localStorage)")
                   router.push("/dashboard")
                   break
                 case "client":
+                  console.log("Redirecting client to chat (from localStorage)")
                   router.push("/chat")
                   break
                 case "admin":
+                  console.log("Redirecting admin to admin (from localStorage)")
                   router.push("/admin")
                   break
                 default:
+                  console.log("Redirecting to default page (from localStorage)")
                   router.push("/")
               }
             } else {
+              console.log("No user data in localStorage, redirecting to dashboard")
               router.push("/dashboard") // Default fallback
             }
           }
@@ -222,19 +252,6 @@ const Login = () => {
                 >
                   Create account
                 </Link>
-              </div>
-
-              {/* Demo credentials */}
-              <div className="mt-6 p-4 bg-blue-50 rounded-lg border border-blue-200">
-                <p className="text-sm text-blue-800 font-semibold mb-2">Demo Credentials:</p>
-                <div className="text-xs text-blue-700 space-y-1">
-                  <p>
-                    <strong>Lawyer:</strong> lawyer@example.com / password123
-                  </p>
-                  <p>
-                    <strong>Client:</strong> client@example.com / password123
-                  </p>
-                </div>
               </div>
             </div>
           </div>

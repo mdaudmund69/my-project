@@ -1,20 +1,28 @@
 "use client"
 
 import type React from "react"
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { Calendar, Bold, Italic, Underline, Strikethrough, List, ListOrdered } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import ProtectedRoute from "@/components/protected-route"
 import { BreadcrumbNav } from "@/components/breadcrumb-nav"
+import {
+  dataService,
+  type CaseCreatePayload,
+  type Client,
+  type CourtType,
+  type CasePriority,
+  type AffidavitStatus,
+} from "@/lib/data-service"
 
 export default function AddCaseForm() {
   const router = useRouter()
-  const [formData, setFormData] = useState({
-    court: "",
+  const [formData, setFormData] = useState<CaseCreatePayload>({
+    court: "" as CourtType,
     caseNumber: "",
-    year: "2025",
+    year: new Date().getFullYear(), // Default to current year
     dateOfFiling: "",
     courtHall: "",
     floorNo: "",
@@ -24,27 +32,101 @@ export default function AddCaseForm() {
     beforeJudge: "",
     referredBy: "",
     sectionCategory: "",
-    priority: "",
+    priority: "medium", // Default priority
     underActs: "",
     underSections: "",
     firPoliceStation: "",
     firNumber: "",
-    firYear: "",
+    firYear: undefined, // Optional
     isAffidavitFiled: "no",
-    selectedTeamMembers: "1",
+    clientId: null, // Initialize clientId
   })
+  const [clients, setClients] = useState<Client[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [success, setSuccess] = useState<string | null>(null)
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // Fetch clients on component mount
+  useEffect(() => {
+    const fetchClients = async () => {
+      try {
+        const fetchedClients = await dataService.getClients()
+        setClients(fetchedClients)
+      } catch (err: any) {
+        console.error("Failed to fetch clients:", err)
+        setError(err.message || "Failed to load clients.")
+      }
+    }
+    fetchClients()
+  }, [])
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    console.log(formData)
-    // Here you would typically save the case data
-    router.push("/cases")
+    setLoading(true)
+    setError(null)
+    setSuccess(null)
+
+    try {
+      // Ensure year and firYear are numbers if present
+      const payload: CaseCreatePayload = {
+        ...formData,
+        year: Number.parseInt(formData.year as any), // Ensure year is number
+        firYear: formData.firYear ? Number.parseInt(formData.firYear as any) : undefined,
+        // Ensure clientId is number or null
+        clientId: formData.clientId ? Number.parseInt(formData.clientId as any) : null,
+      }
+
+      const newCase = await dataService.createCase(payload)
+      setSuccess(`Case "${newCase.title}" created successfully!`)
+      // Optionally, clear form or redirect
+      setFormData({
+        court: "" as CourtType,
+        caseNumber: "",
+        year: new Date().getFullYear(),
+        dateOfFiling: "",
+        courtHall: "",
+        floorNo: "",
+        classification: "",
+        title: "",
+        description: "",
+        beforeJudge: "",
+        referredBy: "",
+        sectionCategory: "",
+        priority: "medium",
+        underActs: "",
+        underSections: "",
+        firPoliceStation: "",
+        firNumber: "",
+        firYear: undefined,
+        isAffidavitFiled: "no",
+        clientId: null,
+      })
+      router.push(`/cases/${newCase.case_id}`) // Redirect to the new case's detail page
+    } catch (err: any) {
+      console.error("Failed to create case:", err)
+      setError(err.message || "Failed to create case. Please try again.")
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target
     setFormData((prev) => ({ ...prev, [name]: value }))
   }
+
+  const currentYear = new Date().getFullYear()
+  const years = Array.from({ length: 5 }, (_, i) => currentYear - i) // Last 5 years
+
+  const courtTypes: CourtType[] = [
+    "Supreme Court",
+    "High Court",
+    "District Court",
+    "Sessions Court",
+    "Magistrate Court",
+  ]
+  const casePriorities: CasePriority[] = ["low", "medium", "high"]
+  const affidavitStatuses: AffidavitStatus[] = ["yes", "no", "notapplicable"]
 
   return (
     <ProtectedRoute allowedRoles={["lawyer"]}>
@@ -88,6 +170,24 @@ export default function AddCaseForm() {
               className="lg:col-span-3 bg-white rounded-xl shadow-sm border border-slate-200 p-8"
             >
               <div className="space-y-8">
+                {/* Client Selection */}
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-2">Client</label>
+                  <select
+                    name="clientId"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                    value={formData.clientId || ""}
+                    onChange={handleInputChange}
+                  >
+                    <option value="">Select an existing client (optional)</option>
+                    {clients.map((client) => (
+                      <option key={client.client_id} value={client.client_id}>
+                        {client.name} ({client.email})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 {/* Court and Case Details */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div>
@@ -102,11 +202,11 @@ export default function AddCaseForm() {
                       required
                     >
                       <option value="">Please select</option>
-                      <option value="supreme">Supreme Court</option>
-                      <option value="high">High Court</option>
-                      <option value="district">District Court</option>
-                      <option value="sessions">Sessions Court</option>
-                      <option value="magistrate">Magistrate Court</option>
+                      {courtTypes.map((court) => (
+                        <option key={court} value={court}>
+                          {court}
+                        </option>
+                      ))}
                     </select>
                   </div>
 
@@ -116,7 +216,7 @@ export default function AddCaseForm() {
                       <Input
                         name="caseNumber"
                         placeholder="Case number"
-                        value={formData.caseNumber}
+                        value={formData.caseNumber || ""}
                         onChange={handleInputChange}
                         className="focus:ring-indigo-500 focus:border-indigo-500"
                       />
@@ -129,10 +229,11 @@ export default function AddCaseForm() {
                         value={formData.year}
                         onChange={handleInputChange}
                       >
-                        <option value="2025">2025</option>
-                        <option value="2024">2024</option>
-                        <option value="2023">2023</option>
-                        <option value="2022">2022</option>
+                        {years.map((year) => (
+                          <option key={year} value={year}>
+                            {year}
+                          </option>
+                        ))}
                       </select>
                     </div>
                   </div>
@@ -146,7 +247,7 @@ export default function AddCaseForm() {
                       <Input
                         type="date"
                         name="dateOfFiling"
-                        value={formData.dateOfFiling}
+                        value={formData.dateOfFiling || ""}
                         onChange={handleInputChange}
                         className="focus:ring-indigo-500 focus:border-indigo-500"
                       />
@@ -158,7 +259,7 @@ export default function AddCaseForm() {
                       <label className="block text-sm font-medium text-slate-700 mb-2">Court Hall #</label>
                       <Input
                         name="courtHall"
-                        value={formData.courtHall}
+                        value={formData.courtHall || ""}
                         onChange={handleInputChange}
                         className="focus:ring-indigo-500 focus:border-indigo-500"
                       />
@@ -167,7 +268,7 @@ export default function AddCaseForm() {
                       <label className="block text-sm font-medium text-slate-700 mb-2">Floor #</label>
                       <Input
                         name="floorNo"
-                        value={formData.floorNo}
+                        value={formData.floorNo || ""}
                         onChange={handleInputChange}
                         className="focus:ring-indigo-500 focus:border-indigo-500"
                       />
@@ -180,7 +281,7 @@ export default function AddCaseForm() {
                   <label className="block text-sm font-medium text-slate-700 mb-2">Classification</label>
                   <Input
                     name="classification"
-                    value={formData.classification}
+                    value={formData.classification || ""}
                     onChange={handleInputChange}
                     className="focus:ring-indigo-500 focus:border-indigo-500"
                   />
@@ -219,7 +320,7 @@ export default function AddCaseForm() {
                     rows={4}
                     className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                     placeholder="Please enter primary details about the case, client, etc"
-                    value={formData.description}
+                    value={formData.description || ""}
                     onChange={handleInputChange}
                   />
                 </div>
@@ -230,7 +331,7 @@ export default function AddCaseForm() {
                     <label className="block text-sm font-medium text-slate-700 mb-2">Before Hon'ble Judge(s)</label>
                     <Input
                       name="beforeJudge"
-                      value={formData.beforeJudge}
+                      value={formData.beforeJudge || ""}
                       onChange={handleInputChange}
                       className="focus:ring-indigo-500 focus:border-indigo-500"
                     />
@@ -239,7 +340,7 @@ export default function AddCaseForm() {
                     <label className="block text-sm font-medium text-slate-700 mb-2">Referred By</label>
                     <Input
                       name="referredBy"
-                      value={formData.referredBy}
+                      value={formData.referredBy || ""}
                       onChange={handleInputChange}
                       className="focus:ring-indigo-500 focus:border-indigo-500"
                     />
@@ -252,7 +353,7 @@ export default function AddCaseForm() {
                     <label className="block text-sm font-medium text-slate-700 mb-2">FIR Police Station</label>
                     <Input
                       name="firPoliceStation"
-                      value={formData.firPoliceStation}
+                      value={formData.firPoliceStation || ""}
                       onChange={handleInputChange}
                       className="focus:ring-indigo-500 focus:border-indigo-500"
                     />
@@ -261,7 +362,7 @@ export default function AddCaseForm() {
                     <label className="block text-sm font-medium text-slate-700 mb-2">FIR Number</label>
                     <Input
                       name="firNumber"
-                      value={formData.firNumber}
+                      value={formData.firNumber || ""}
                       onChange={handleInputChange}
                       className="focus:ring-indigo-500 focus:border-indigo-500"
                     />
@@ -270,9 +371,10 @@ export default function AddCaseForm() {
                     <label className="block text-sm font-medium text-slate-700 mb-2">FIR Year</label>
                     <Input
                       name="firYear"
-                      value={formData.firYear}
+                      value={formData.firYear || ""} // Handle undefined
                       onChange={handleInputChange}
                       className="focus:ring-indigo-500 focus:border-indigo-500"
+                      type="number"
                     />
                   </div>
                 </div>
@@ -283,7 +385,7 @@ export default function AddCaseForm() {
                     Is the affidavit/vakalath filed?
                   </label>
                   <div className="flex space-x-6">
-                    {["yes", "no", "notapplicable"].map((option) => (
+                    {affidavitStatuses.map((option) => (
                       <label key={option} className="inline-flex items-center">
                         <input
                           type="radio"
@@ -301,30 +403,43 @@ export default function AddCaseForm() {
                   </div>
                 </div>
 
-                {/* Team Selection */}
+                {/* Priority */}
                 <div>
-                  <h3 className="text-lg font-medium text-slate-800 mb-4">Your Team</h3>
+                  <label className="block text-sm font-medium text-slate-700 mb-2">Priority</label>
                   <select
-                    name="selectedTeamMembers"
+                    name="priority"
                     className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                    value={formData.selectedTeamMembers}
+                    value={formData.priority}
                     onChange={handleInputChange}
                   >
-                    <option value="1">You have selected 1 team member.</option>
-                    <option value="2">You have selected 2 team members.</option>
-                    <option value="3">You have selected 3 team members.</option>
+                    {casePriorities.map((priority) => (
+                      <option key={priority} value={priority}>
+                        {priority.charAt(0).toUpperCase() + priority.slice(1)}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
                 {/* Form Actions */}
                 <div className="flex justify-start space-x-4 pt-6 border-t border-slate-200">
-                  <Button type="submit" className="bg-indigo-600 hover:bg-indigo-700">
-                    Submit Case
+                  <Button type="submit" className="bg-indigo-600 hover:bg-indigo-700" disabled={loading}>
+                    {loading ? "Submitting..." : "Submit Case"}
                   </Button>
-                  <Button type="button" variant="outline" onClick={() => router.back()}>
+                  <Button type="button" variant="outline" onClick={() => router.back()} disabled={loading}>
                     Cancel
                   </Button>
                 </div>
+
+                {error && (
+                  <div className="bg-red-50 border-l-4 border-red-500 p-4 text-sm text-red-700" role="alert">
+                    {error}
+                  </div>
+                )}
+                {success && (
+                  <div className="bg-green-50 border-l-4 border-green-500 p-4 text-sm text-green-700" role="alert">
+                    {success}
+                  </div>
+                )}
               </div>
             </form>
           </div>

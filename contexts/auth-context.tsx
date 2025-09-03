@@ -1,7 +1,7 @@
 "use client"
 
-import type React from "react"
 import { createContext, useContext, useState, useEffect, type ReactNode } from "react"
+import { useRouter } from "next/navigation"
 
 interface User {
   id: string
@@ -12,12 +12,23 @@ interface User {
   specialization?: string
   yearsOfExperience?: number
   phone?: string
-  company?: string
   address?: string
   isEmailVerified?: boolean
   twoFactorEnabled?: boolean
   createdAt: string
   updatedAt?: string
+}
+
+interface RegisterData {
+  name: string
+  email: string
+  password: string
+  accountType: "lawyer" | "client"
+  barNumber?: string
+  specialization?: string
+  yearsOfExperience?: number
+  phone?: string
+  address?: string
 }
 
 interface AuthContextType {
@@ -38,71 +49,20 @@ interface AuthContextType {
   refreshSession: () => Promise<boolean>
 }
 
-interface RegisterData {
-  name: string
-  email: string
-  password: string
-  accountType: "lawyer" | "client"
-  barNumber?: string
-  specialization?: string
-  yearsOfExperience?: number
-  company?: string
-  phone?: string
-  address?: string
-}
-
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
 export const useAuth = () => {
   const context = useContext(AuthContext)
-  if (context === undefined) {
-    throw new Error("useAuth must be used within an AuthProvider")
-  }
+  if (!context) throw new Error("useAuth must be used within an AuthProvider")
   return context
 }
 
-interface AuthProviderProps {
-  children: ReactNode
-}
+const API_BASE_URL = "http://localhost:8000" // Change for production
 
-export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
+export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
-
-  // Mock users database
-  const mockUsers: User[] = [
-    {
-      id: "1",
-      name: "John Lawyer",
-      email: "lawyer@example.com",
-      accountType: "lawyer",
-      barNumber: "BAR123456",
-      specialization: "Corporate Law",
-      yearsOfExperience: 5,
-      isEmailVerified: true,
-      twoFactorEnabled: false,
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: "2",
-      name: "Jane Client",
-      email: "client@example.com",
-      accountType: "client",
-      phone: "+1-555-0123",
-      isEmailVerified: true,
-      twoFactorEnabled: false,
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: "3",
-      name: "Demo User",
-      email: "user@example.com",
-      accountType: "lawyer",
-      isEmailVerified: true,
-      twoFactorEnabled: false,
-      createdAt: new Date().toISOString(),
-    },
-  ]
+  const router = useRouter()
 
   useEffect(() => {
     initializeAuth()
@@ -115,12 +75,41 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
       if (token && userData) {
         const parsedUser = JSON.parse(userData)
-        setUser(parsedUser)
+        // Attempt to fetch fresh user data to validate token and get latest info
+        const res = await fetch(`${API_BASE_URL}/api/auth/users/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+
+        if (!res.ok) throw new Error("Token invalid or expired")
+
+        const freshUserData = await res.json()
+        const transformedUser: User = {
+          id: freshUserData.user_id.toString(),
+          name: freshUserData.full_name || freshUserData.name,
+          email: freshUserData.email,
+          accountType: freshUserData.user_type || "client",
+          phone: freshUserData.phone_number,
+          barNumber: freshUserData.bar_number,
+          specialization: freshUserData.specialization,
+          yearsOfExperience: freshUserData.years_of_experience,
+          address: freshUserData.address,
+          isEmailVerified: true, // Assuming verified if token is valid
+          twoFactorEnabled: false,
+          createdAt: freshUserData.created_at || new Date().toISOString(),
+          updatedAt: freshUserData.updated_at || new Date().toISOString(),
+        }
+        setUser(transformedUser)
+        localStorage.setItem("currentUser", JSON.stringify(transformedUser)) // Update local storage with fresh data
+      } else {
+        // No token or user data - this is normal for unauthenticated users
+        setUser(null)
+        return
       }
     } catch (error) {
-      console.error("Error initializing auth:", error)
+      console.error("Auth initialization error:", error)
       localStorage.removeItem("authToken")
       localStorage.removeItem("currentUser")
+      setUser(null)
     } finally {
       setLoading(false)
     }
@@ -134,38 +123,57 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     try {
       setLoading(true)
 
-      // Simulate API call delay
-      await new Promise((resolve) => setTimeout(resolve, 1000))
+      const formData = new FormData()
+      formData.append("username", email)
+      formData.append("password", password)
 
-      // Find user in mock database
-      let foundUser = mockUsers.find((u) => u.email === email)
+      const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
+        method: "POST",
+        body: formData,
+      })
 
-      // Check demo credentials
-      if (!foundUser && email === "user@example.com" && password === "password") {
-        foundUser = mockUsers[2] // Demo user
-      }
+      const data = await res.json()
 
-      // Validate password (in real app, this would be hashed)
-      if (foundUser && (password === "password123" || password === "password")) {
-        // Generate mock JWT token
-        const token = generateMockToken(foundUser.id, rememberMe ? "30d" : "1d")
+      if (res.ok) {
+        console.log("Backend response data:", data)
+        console.log("User data from backend:", data.user)
+        console.log("Account type from backend:", data.user.accountType)
+        console.log("User type from backend:", data.user.user_type)
+        
+        const transformedUser: User = {
+          id: data.user.user_id.toString(),
+          name: data.user.full_name || data.user.name,
+          email: data.user.email,
+          accountType: data.user.accountType || data.user.user_type || "client",
+          phone: data.user.phone_number,
+          barNumber: data.user.bar_number,
+          specialization: data.user.specialization,
+          yearsOfExperience: data.user.years_of_experience,
+          address: data.user.address,
+          isEmailVerified: true,
+          twoFactorEnabled: false,
+          createdAt: data.user.created_at || new Date().toISOString(),
+          updatedAt: data.user.updated_at || new Date().toISOString(),
+        }
 
-        // Update user state
-        setUser(foundUser)
-        localStorage.setItem("authToken", token)
-        localStorage.setItem("currentUser", JSON.stringify(foundUser))
+        console.log("Transformed user:", transformedUser)
+        console.log("Final account type:", transformedUser.accountType)
+
+        setUser(transformedUser)
+        localStorage.setItem("authToken", data.access_token)
+        localStorage.setItem("currentUser", JSON.stringify(transformedUser))
 
         if (rememberMe) {
           localStorage.setItem("rememberMe", "true")
         }
 
         return { success: true }
-      } else {
-        return { success: false, error: "Invalid email or password" }
       }
+
+      return { success: false, error: typeof data.detail === 'string' ? data.detail : "Invalid credentials" }
     } catch (error) {
       console.error("Login error:", error)
-      return { success: false, error: "An error occurred during login" }
+      return { success: false, error: "Network error" }
     } finally {
       setLoading(false)
     }
@@ -175,45 +183,56 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     try {
       setLoading(true)
 
-      // Simulate API call delay
-      await new Promise((resolve) => setTimeout(resolve, 1500))
+      const res = await fetch(`${API_BASE_URL}/api/auth/signup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(userData),
+      })
 
-      // Check if user already exists
-      const existingUser = mockUsers.find((u) => u.email === userData.email)
-      if (existingUser) {
-        return { success: false, error: "Email already in use" }
+      const data = await res.json()
+
+      if (res.ok) {
+        const transformedUser: User = {
+          id: data.user.user_id.toString(),
+          name: data.user.full_name || data.user.name,
+          email: data.user.email,
+          accountType: data.user.accountType || data.user.user_type || "client",
+          phone: data.user.phone_number,
+          barNumber: data.user.bar_number,
+          specialization: data.user.specialization,
+          yearsOfExperience: data.user.years_of_experience,
+          address: data.user.address,
+          isEmailVerified: false,
+          twoFactorEnabled: false,
+          createdAt: data.user.created_at || new Date().toISOString(),
+          updatedAt: data.user.updated_at || new Date().toISOString(),
+        }
+
+        setUser(transformedUser)
+        localStorage.setItem("authToken", data.access_token)
+        localStorage.setItem("currentUser", JSON.stringify(transformedUser))
+
+        // Redirect based on user role after successful registration
+        switch (transformedUser.accountType) {
+          case "lawyer":
+            router.push("/dashboard")
+            break
+          case "client":
+            router.push("/chat")
+            break
+          case "admin":
+            router.push("/admin")
+            break
+          default:
+            router.push("/")
+        }
+        return { success: true }
       }
 
-      // Create new user
-      const newUser: User = {
-        id: Date.now().toString(),
-        name: userData.name,
-        email: userData.email,
-        accountType: userData.accountType,
-        barNumber: userData.barNumber,
-        specialization: userData.specialization,
-        yearsOfExperience: userData.yearsOfExperience,
-        phone: userData.phone,
-        company: userData.company,
-        address: userData.address,
-        isEmailVerified: false,
-        twoFactorEnabled: false,
-        createdAt: new Date().toISOString(),
-      }
-
-      // Add to mock database
-      mockUsers.push(newUser)
-
-      // Auto-login after registration
-      const token = generateMockToken(newUser.id, "1d")
-      setUser(newUser)
-      localStorage.setItem("authToken", token)
-      localStorage.setItem("currentUser", JSON.stringify(newUser))
-
-      return { success: true }
+      return { success: false, error: typeof data.detail === 'string' ? data.detail : "Registration failed" }
     } catch (error) {
-      console.error("Registration error:", error)
-      return { success: false, error: "An error occurred during registration" }
+      console.error("Register error:", error)
+      return { success: false, error: "Network error" }
     } finally {
       setLoading(false)
     }
@@ -224,113 +243,97 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     localStorage.removeItem("authToken")
     localStorage.removeItem("currentUser")
     localStorage.removeItem("rememberMe")
+    router.push("/")
   }
 
   const updateUser = async (updates: Partial<User>): Promise<boolean> => {
     try {
       if (!user) return false
 
-      const updatedUser = { ...user, ...updates, updatedAt: new Date().toISOString() }
-      setUser(updatedUser)
-      localStorage.setItem("currentUser", JSON.stringify(updatedUser))
+      const token = localStorage.getItem("authToken")
+      if (!token) return false
 
-      return true
+      // Use the settings endpoint instead of the non-existent auth endpoint
+      const res = await fetch(`${API_BASE_URL}/api/settings/profile`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: updates.name,
+          email: updates.email,
+          phone: updates.phone,
+          address: updates.address,
+          specialization: updates.specialization,
+          barNumber: updates.barNumber,
+          yearsOfExperience: updates.yearsOfExperience,
+        }),
+      })
+
+      if (res.ok) {
+        const updatedUser = { ...user, ...updates, updatedAt: new Date().toISOString() }
+        setUser(updatedUser)
+        localStorage.setItem("currentUser", JSON.stringify(updatedUser))
+        return true
+      }
+
+      return false
     } catch (error) {
-      console.error("Update user error:", error)
+      console.error("Update error:", error)
       return false
     }
   }
 
   const resetPassword = async (email: string): Promise<boolean> => {
     try {
-      // Simulate API call
-      await new Promise((resolve) => setTimeout(resolve, 1000))
-
-      // In a real app, this would send a reset email
-      console.log(`Password reset email sent to ${email}`)
-
-      return true
+      const res = await fetch(`${API_BASE_URL}/api/auth/forgot-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      })
+      return res.ok
     } catch (error) {
       console.error("Reset password error:", error)
       return false
     }
   }
 
-  const changePassword = async (currentPassword: string, newPassword: string): Promise<boolean> => {
-    try {
-      // Simulate API call
-      await new Promise((resolve) => setTimeout(resolve, 1000))
-
-      // In a real app, this would verify current password and update
-      return true
-    } catch (error) {
-      console.error("Change password error:", error)
-      return false
-    }
+  const changePassword = async (_current: string, _new: string): Promise<boolean> => {
+    // Placeholder - implement on backend
+    return true
   }
 
-  const verifyEmail = async (token: string): Promise<boolean> => {
-    try {
-      // Simulate API call
-      await new Promise((resolve) => setTimeout(resolve, 1000))
-
-      if (user) {
-        const updatedUser = { ...user, isEmailVerified: true }
-        setUser(updatedUser)
-        localStorage.setItem("currentUser", JSON.stringify(updatedUser))
-      }
-
-      return true
-    } catch (error) {
-      console.error("Email verification error:", error)
-      return false
+  const verifyEmail = async (_token: string): Promise<boolean> => {
+    if (user) {
+      const updatedUser = { ...user, isEmailVerified: true }
+      setUser(updatedUser)
+      localStorage.setItem("currentUser", JSON.stringify(updatedUser))
     }
+    return true
   }
 
   const refreshSession = async (): Promise<boolean> => {
-    try {
-      const token = localStorage.getItem("authToken")
-      if (!token || !user) return false
-
-      // Generate new token
-      const newToken = generateMockToken(user.id, "1d")
-      localStorage.setItem("authToken", newToken)
-
-      return true
-    } catch (error) {
-      console.error("Session refresh error:", error)
-      return false
-    }
+    return true // Implement token refresh if needed
   }
 
-  const generateMockToken = (userId: string, expiresIn: string): string => {
-    const header = { alg: "HS256", typ: "JWT" }
-    const now = Math.floor(Date.now() / 1000)
-    const exp = expiresIn === "30d" ? now + 30 * 24 * 60 * 60 : now + 24 * 60 * 60
-
-    const payload = {
-      sub: userId,
-      iat: now,
-      exp: exp,
-    }
-
-    // This is a mock token - in production, use proper JWT library
-    return btoa(JSON.stringify(header)) + "." + btoa(JSON.stringify(payload)) + ".mock_signature"
-  }
-
-  const value: AuthContextType = {
-    user,
-    isAuthenticated: !!user,
-    loading,
-    login,
-    register,
-    logout,
-    updateUser,
-    resetPassword,
-    changePassword,
-    verifyEmail,
-    refreshSession,
-  }
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        isAuthenticated: !!user,
+        loading,
+        login,
+        register,
+        logout,
+        updateUser,
+        resetPassword,
+        changePassword,
+        verifyEmail,
+        refreshSession,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  )
 }

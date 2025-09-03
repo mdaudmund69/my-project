@@ -1,11 +1,23 @@
-"use client"
+"use client";
 
-import { useState, useEffect } from "react"
-import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/contexts/auth-context";
+import { dataService } from "@/lib/data-service";
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
+import Link from "next/link";
+import ProtectedRoute from "@/components/protected-route";
+import { GlobalSearch } from "@/components/global-search";
+import { NotificationSystem } from "@/components/notification-system";
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
+  CalendarDays,
+  DollarSign,
   FileText,
-  Calendar,
+  Gavel,
   MessageSquare,
   PlusCircle,
   LogOut,
@@ -14,150 +26,179 @@ import {
   Clock,
   ArrowUp,
   Scale,
-  BookOpen,
   Users,
-  CheckSquare,
-  DollarSign,
   TrendingUp,
   Activity,
   AlertCircle,
   User,
   Building,
-  Phone,
-  Mail,
   Menu,
-} from "lucide-react"
-import { useAuth } from "@/contexts/auth-context"
-import ProtectedRoute from "@/components/protected-route"
-import { GlobalSearch } from "@/components/global-search"
-import { NotificationSystem } from "@/components/notification-system"
-import { dataService, type Case, type Appointment, type Client } from "@/lib/data-service"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
-import { Progress } from "@/components/ui/progress"
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
+  BookOpen,
+  CheckSquare,
+  Mail,
+  Phone,
+} from "lucide-react";
 
-const Dashboard = () => {
-  const [currentTime, setCurrentTime] = useState(new Date())
-  const [isStatsVisible, setIsStatsVisible] = useState(false)
-  const [dashboardStats, setDashboardStats] = useState<any>(null)
-  const [recentCases, setRecentCases] = useState<Case[]>([])
-  const [upcomingAppointments, setUpcomingAppointments] = useState<Appointment[]>([])
-  const [recentClients, setRecentClients] = useState<Client[]>([])
-  const [loading, setLoading] = useState(true)
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+export default function DashboardPage() {
+  const [currentTime, setCurrentTime] = useState(new Date());
+  const [isStatsVisible, setIsStatsVisible] = useState(false);
+  const [dashboardStats, setDashboardStats] = useState<any>(null);
+  const [recentCases, setRecentCases] = useState<any[]>([]);
+  const [upcomingAppointments, setUpcomingAppointments] = useState<any[]>([]);
+  const [recentClients, setRecentClients] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const { user, logout } = useAuth()
-  const router = useRouter()
+  const { user, logout } = useAuth();
+  const router = useRouter();
 
   useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 60000)
-    loadDashboardData()
+    const timer = setInterval(() => setCurrentTime(new Date()), 60000);
+    loadDashboardData();
 
-    // Animation for stats
     setTimeout(() => {
-      setIsStatsVisible(true)
-    }, 300)
+      setIsStatsVisible(true);
+    }, 300);
 
-    return () => clearInterval(timer)
-  }, [])
+    return () => clearInterval(timer);
+  }, []);
 
   const loadDashboardData = async () => {
     try {
-      setLoading(true)
-      const [stats, cases, appointments, clients] = await Promise.all([
+      setLoading(true);
+      setError(null);
+      
+      console.log("🔄 Loading dashboard data...");
+      
+      const [stats, cases, appointments, clients] = await Promise.allSettled([
         dataService.getDashboardStats(),
-        dataService.getCases(),
-        dataService.getAppointments(),
+        dataService.getCasesForDashboard(),
+        dataService.getUpcomingAppointments(),
         dataService.getClients(),
-      ])
+      ]);
 
-      setDashboardStats(stats)
-      setRecentCases(cases.slice(0, 5))
-      setUpcomingAppointments(
-        appointments
-          .filter((apt) => new Date(apt.startDate) > new Date())
-          .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime())
-          .slice(0, 5),
-      )
-      setRecentClients(clients.slice(0, 3))
-    } catch (error) {
-      console.error("Error loading dashboard data:", error)
+      // Handle successful responses
+      if (stats.status === 'fulfilled') {
+        setDashboardStats(stats.value);
+        console.log("✅ Dashboard stats loaded:", stats.value);
+      } else {
+        console.error("❌ Failed to load dashboard stats:", stats.reason);
+        setDashboardStats({
+          activeCases: 0,
+          totalClients: 0,
+          upcomingAppointments: 0,
+          totalRevenue: 0,
+          outstandingRevenue: 0,
+          recentActivities: []
+        });
+      }
+
+      if (cases.status === 'fulfilled') {
+        setRecentCases(cases.value);
+        console.log("✅ Cases loaded:", cases.value.length);
+      } else {
+        console.error("❌ Failed to load cases:", cases.reason);
+        setRecentCases([]);
+      }
+
+      if (appointments.status === 'fulfilled') {
+        const filteredAppointments = appointments.value
+          .filter((apt) => new Date(apt.start_date) > new Date())
+          .sort((a, b) => new Date(a.start_date).getTime() - new Date(b.start_date).getTime());
+        setUpcomingAppointments(filteredAppointments);
+        console.log("✅ Appointments loaded:", filteredAppointments.length);
+      } else {
+        console.error("❌ Failed to load appointments:", appointments.reason);
+        setUpcomingAppointments([]);
+      }
+
+      if (clients.status === 'fulfilled') {
+        setRecentClients(clients.value);
+        console.log("✅ Clients loaded:", clients.value.length);
+      } else {
+        console.error("❌ Failed to load clients:", clients.reason);
+        setRecentClients([]);
+      }
+
+    } catch (error: any) {
+      console.error("❌ Error loading dashboard data:", error);
+      setError("Some data couldn't be loaded. Please check your connection and try again.");
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
+  };
 
   const formatDate = (date: Date) => {
-    const options: Intl.DateTimeFormatOptions = {
+    return date.toLocaleDateString("en-US", {
       weekday: "long",
       year: "numeric",
       month: "long",
       day: "numeric",
-    }
-    return date.toLocaleDateString("en-US", options)
-  }
+    });
+  };
 
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat("en-US", {
       style: "currency",
       currency: "USD",
-    }).format(amount)
-  }
+    }).format(amount);
+  };
 
   const formatTime = (dateString: string) => {
     return new Date(dateString).toLocaleTimeString("en-US", {
       hour: "numeric",
       minute: "2-digit",
       hour12: true,
-    })
-  }
+    });
+  };
 
   const handleLogout = () => {
-    logout()
-    router.push("/")
-  }
+    logout();
+    router.push("/");
+  };
 
-  const handleCaseClick = (caseId: string) => {
-    router.push(`/cases/${caseId}`)
-  }
+  const handleCaseClick = (caseId: number) => {
+    router.push(`/cases/${caseId}`);
+  };
 
-  const handleAppointmentClick = (appointmentId: string) => {
-    router.push(`/calendar?appointment=${appointmentId}`)
-  }
+  const handleAppointmentClick = (appointmentId: number) => {
+    router.push(`/calendar?appointment=${appointmentId}`);
+  };
 
-  const handleClientClick = (clientId: string) => {
-    router.push(`/clients/${clientId}`)
-  }
+  const handleClientClick = (clientId: number) => {
+    router.push(`/clients/${clientId}`);
+  };
 
   const getStatusColor = (status: string) => {
-    switch (status) {
+    switch (status.toLowerCase()) {
       case "active":
-        return "bg-green-100 text-green-800"
+        return "bg-green-100 text-green-800";
       case "pending":
-        return "bg-yellow-100 text-yellow-800"
+        return "bg-yellow-100 text-yellow-800";
       case "completed":
-        return "bg-blue-100 text-blue-800"
-      case "on-hold":
-        return "bg-gray-100 text-gray-800"
+        return "bg-blue-100 text-blue-800";
+      case "scheduled":
+        return "bg-blue-100 text-blue-800";
+      case "canceled":
+        return "bg-red-100 text-red-800";
       default:
-        return "bg-gray-100 text-gray-800"
+        return "bg-gray-100 text-gray-800";
     }
-  }
+  };
 
   const getPriorityColor = (priority: string) => {
-    switch (priority) {
+    switch (priority.toLowerCase()) {
       case "high":
-        return "bg-red-100 text-red-800"
+        return "bg-red-100 text-red-800";
       case "medium":
-        return "bg-yellow-100 text-yellow-800"
+        return "bg-yellow-100 text-yellow-800";
       case "low":
-        return "bg-green-100 text-green-800"
+        return "bg-green-100 text-green-800";
       default:
-        return "bg-gray-100 text-gray-800"
+        return "bg-gray-100 text-gray-800";
     }
-  }
+  };
 
   if (loading) {
     return (
@@ -169,7 +210,26 @@ const Dashboard = () => {
           </div>
         </div>
       </ProtectedRoute>
-    )
+    );
+  }
+
+  if (error) {
+    return (
+      <ProtectedRoute allowedRoles={["lawyer"]}>
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+          <div className="text-center">
+            <div className="text-red-500 mb-4">
+              <AlertCircle size={48} className="mx-auto" />
+            </div>
+            <p className="text-slate-800 text-lg mb-2">Error loading dashboard</p>
+            <p className="text-slate-600 mb-4">{error}</p>
+            <Button onClick={loadDashboardData} variant="outline">
+              Retry
+            </Button>
+          </div>
+        </div>
+      </ProtectedRoute>
+    );
   }
 
   return (
@@ -248,8 +308,8 @@ const Dashboard = () => {
                           variant="ghost"
                           className="w-full justify-start"
                           onClick={() => {
-                            router.push("/settings")
-                            setMobileMenuOpen(false)
+                            router.push("/settings");
+                            setMobileMenuOpen(false);
                           }}
                         >
                           <Settings size={18} className="mr-3" />
@@ -259,8 +319,8 @@ const Dashboard = () => {
                           variant="ghost"
                           className="w-full justify-start text-red-600 hover:text-red-700 hover:bg-red-50"
                           onClick={() => {
-                            handleLogout()
-                            setMobileMenuOpen(false)
+                            handleLogout();
+                            setMobileMenuOpen(false);
                           }}
                         >
                           <LogOut size={18} className="mr-3" />
@@ -384,7 +444,7 @@ const Dashboard = () => {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center min-w-0 flex-1">
                       <div className="bg-purple-100 p-2 sm:p-3 rounded-lg flex-shrink-0">
-                        <Calendar size={20} className="text-purple-600 sm:w-6 sm:h-6" />
+                        <CalendarDays size={20} className="text-purple-600 sm:w-6 sm:h-6" />
                       </div>
                       <div className="ml-3 sm:ml-4 min-w-0 flex-1">
                         <p className="text-xs sm:text-sm font-medium text-slate-500 truncate">Upcoming Events</p>
@@ -402,7 +462,7 @@ const Dashboard = () => {
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-500">Next event</span>
                       <span className="text-slate-700 font-medium truncate ml-2">
-                        {upcomingAppointments[0] ? formatTime(upcomingAppointments[0].startDate) : "None"}
+                        {upcomingAppointments[0] ? formatTime(upcomingAppointments[0].start_date) : "None"}
                       </span>
                     </div>
                   </div>
@@ -472,15 +532,15 @@ const Dashboard = () => {
                         <div className="text-slate-400 mb-4">
                           <Scale size={32} className="mx-auto" />
                         </div>
-                        <p className="text-slate-500 mb-2">No recent cases</p>
+                        <p className="text-slate-500 mb-2">No recent cases </p>
                         <p className="text-sm text-slate-400">Your recent cases will appear here</p>
                       </div>
                     ) : (
                       recentCases.map((caseItem) => (
                         <div
-                          key={caseItem.id}
+                          key={caseItem.case_id}
                           className="p-4 sm:p-6 hover:bg-slate-50 transition-colors duration-150 cursor-pointer"
-                          onClick={() => handleCaseClick(caseItem.id)}
+                          onClick={() => handleCaseClick(caseItem.case_id)}
                         >
                           <div className="space-y-3">
                             <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between space-y-2 sm:space-y-0">
@@ -488,7 +548,7 @@ const Dashboard = () => {
                                 <div className="flex flex-wrap items-center gap-2">
                                   <h3 className="font-medium text-slate-800 truncate">{caseItem.title}</h3>
                                   <Badge variant="outline" className="text-xs flex-shrink-0">
-                                    #{caseItem.caseNumber}
+                                    #{caseItem.case_number}
                                   </Badge>
                                   <Badge className={`${getPriorityColor(caseItem.priority)} text-xs flex-shrink-0`}>
                                     {caseItem.priority}
@@ -505,7 +565,7 @@ const Dashboard = () => {
                                   </span>
                                   <span className="flex items-center">
                                     <Clock size={12} className="mr-1 flex-shrink-0" />
-                                    {new Date(caseItem.lastUpdated).toLocaleDateString()}
+                                    {new Date(caseItem.updated_at).toLocaleDateString()}
                                   </span>
                                 </div>
                                 {caseItem.nextHearing && (
@@ -555,7 +615,7 @@ const Dashboard = () => {
                     {upcomingAppointments.length === 0 ? (
                       <div className="p-6 sm:p-8 text-center">
                         <div className="text-slate-400 mb-4">
-                          <Calendar size={32} className="mx-auto" />
+                          <CalendarDays size={32} className="mx-auto" />
                         </div>
                         <p className="text-slate-500 mb-2">No upcoming appointments</p>
                         <p className="text-sm text-slate-400">Your scheduled appointments will appear here</p>
@@ -563,18 +623,18 @@ const Dashboard = () => {
                     ) : (
                       upcomingAppointments.map((appointment) => (
                         <div
-                          key={appointment.id}
+                          key={appointment.appointment_id}
                           className="p-4 sm:p-6 hover:bg-slate-50 transition-colors duration-150 cursor-pointer"
-                          onClick={() => handleAppointmentClick(appointment.id)}
+                          onClick={() => handleAppointmentClick(appointment.appointment_id)}
                         >
                           <div className="flex flex-col sm:flex-row sm:items-start gap-3 sm:gap-4">
                             <div className="flex-shrink-0 self-start">
                               <div className="w-12 h-12 sm:w-14 sm:h-14 bg-indigo-50 rounded-lg flex flex-col items-center justify-center text-center">
                                 <span className="text-xs font-medium text-indigo-600">
-                                  {new Date(appointment.startDate).toLocaleDateString("en-US", { month: "short" })}
+                                  {new Date(appointment.start_date).toLocaleDateString("en-US", { month: "short" })}
                                 </span>
                                 <span className="text-sm sm:text-lg font-bold text-indigo-700">
-                                  {new Date(appointment.startDate).getDate()}
+                                  {new Date(appointment.start_date).getDate()}
                                 </span>
                               </div>
                             </div>
@@ -586,7 +646,7 @@ const Dashboard = () => {
                                 </Badge>
                                 <div className="flex items-center text-xs text-slate-500 flex-shrink-0">
                                   <Clock size={10} className="mr-1" />
-                                  {formatTime(appointment.startDate)}
+                                  {formatTime(appointment.start_date)}
                                 </div>
                               </div>
                               {appointment.description && (
@@ -597,24 +657,16 @@ const Dashboard = () => {
                                   <Building size={12} className="mr-1 flex-shrink-0" />
                                   <span className="truncate">{appointment.location}</span>
                                 </span>
-                                {appointment.attendees.length > 0 && (
+                                {appointment.attendees_count > 0 && (
                                   <span className="flex items-center flex-shrink-0">
                                     <Users size={12} className="mr-1" />
-                                    {appointment.attendees.length} attendee(s)
+                                    {appointment.attendees_count} attendee(s)
                                   </span>
                                 )}
                               </div>
                             </div>
                             <div className="flex-shrink-0 self-start">
-                              <Badge
-                                className={`text-xs ${
-                                  appointment.status === "scheduled"
-                                    ? "bg-blue-100 text-blue-800"
-                                    : appointment.status === "completed"
-                                      ? "bg-green-100 text-green-800"
-                                      : "bg-red-100 text-red-800"
-                                }`}
-                              >
+                              <Badge className={`text-xs ${getStatusColor(appointment.status)}`}>
                                 {appointment.status}
                               </Badge>
                             </div>
@@ -649,12 +701,12 @@ const Dashboard = () => {
                     ) : (
                       recentClients.map((client) => (
                         <div
-                          key={client.id}
+                          key={client.client_id}
                           className="p-3 sm:p-4 hover:bg-slate-50 transition-colors duration-150 cursor-pointer"
-                          onClick={() => handleClientClick(client.id)}
+                          onClick={() => handleClientClick(client.client_id)}
                         >
                           <div className="flex items-center space-x-3">
-                            <div className="w-8 h-8 sm:w-10 sm:h-10 bg-indigo-100 rounded-full flex items-center justify-center flex-shrink-0">
+                            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-indigo-100 flex items-center justify-center flex-shrink-0">
                               <span className="text-indigo-600 font-semibold text-xs sm:text-sm">
                                 {client.name.charAt(0)}
                               </span>
@@ -666,7 +718,7 @@ const Dashboard = () => {
                             <div className="text-right flex-shrink-0">
                               <p className="text-sm font-medium text-slate-700">{formatCurrency(client.totalBilled)}</p>
                               <Badge variant="outline" className="text-xs">
-                                {client.cases.length} case{client.cases.length !== 1 ? "s" : ""}
+                                {client.cases_count} case{client.cases_count !== 1 ? "s" : ""}
                               </Badge>
                             </div>
                           </div>
@@ -679,7 +731,7 @@ const Dashboard = () => {
 
               {/* Recent Activity */}
               <Card>
-                <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-2 sm:space-y-0 p-4 sm:p-6">
+                <CardHeader className="p-4 sm:p-6">
                   <CardTitle className="text-base sm:text-lg font-semibold text-slate-800">Recent Activity</CardTitle>
                   <Button
                     variant="outline"
@@ -720,15 +772,15 @@ const Dashboard = () => {
                               >
                                 {activity.type === "case" && <Scale size={12} />}
                                 {activity.type === "document" && <FileText size={12} />}
-                                {activity.type === "meeting" && <Calendar size={12} />}
+                                {activity.type === "meeting" && <CalendarDays size={12} />}
                                 {activity.type === "payment" && <DollarSign size={12} />}
-                                {activity.type === "court" && <Activity size={12} />}
+                                {activity.type === "court" && <Gavel size={12} />}
                               </div>
                             </div>
                             <div className="flex-1 min-w-0">
                               <p className="font-medium text-slate-800 text-sm">{activity.action}</p>
                               <p className="text-sm text-slate-500 mt-1 line-clamp-2">{activity.info}</p>
-                              <p className="text-xs text-slate-400 mt-1">{activity.time}</p>
+                              <p className="text-xs text-slate-400 mt-1">{new Date(activity.time).toLocaleString()}</p>
                             </div>
                           </div>
                         </div>
@@ -754,7 +806,6 @@ const Dashboard = () => {
                     {user?.name || "User"}
                   </h3>
                   <p className="text-sm text-slate-500 text-center">{user?.specialization || "Attorney at Law"}</p>
-                  {user?.company && <p className="text-sm text-slate-500 text-center">{user.company}</p>}
                   <div className="flex flex-wrap items-center justify-center mt-3 gap-2">
                     <Badge variant="outline" className="text-xs">
                       {user?.specialization || "Corporate Law"}
@@ -816,7 +867,7 @@ const Dashboard = () => {
                   </Link>
                   <Link href="/calendar" className="block">
                     <Button variant="outline" className="w-full justify-start bg-transparent">
-                      <Calendar size={16} className="mr-2 flex-shrink-0" />
+                      <CalendarDays size={16} className="mr-2 flex-shrink-0" />
                       Schedule Meeting
                     </Button>
                   </Link>
@@ -829,77 +880,75 @@ const Dashboard = () => {
                   <CardTitle className="text-base sm:text-lg font-semibold text-slate-800">Case Management</CardTitle>
                 </CardHeader>
                 <CardContent className="p-0">
-                  <div className="divide-y divide-slate-100">
-                    <Link
-                      href="/cases"
-                      className="flex items-center px-4 sm:px-6 py-3 sm:py-4 hover:bg-slate-50 transition-colors duration-150 cursor-pointer group"
-                    >
-                      <div className="bg-blue-100 rounded-lg p-2 mr-3 group-hover:bg-blue-200 transition-colors flex-shrink-0">
-                        <Scale size={14} className="text-blue-600" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-slate-800">All Cases</p>
-                        <p className="text-sm text-slate-500">{dashboardStats?.activeCases || 0} active cases</p>
-                      </div>
-                      <ChevronRight size={16} className="text-slate-400 group-hover:text-slate-600 flex-shrink-0" />
-                    </Link>
+                  <Link
+                    href="/cases"
+                    className="flex items-center px-4 sm:px-6 py-3 sm:py-4 hover:bg-slate-50 transition-colors duration-150 cursor-pointer group"
+                  >
+                    <div className="bg-blue-100 rounded-lg p-2 mr-3 group-hover:bg-blue-200 transition-colors flex-shrink-0">
+                      <Scale size={14} className="text-blue-600" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-slate-800">All Cases</p>
+                      <p className="text-sm text-slate-500">{dashboardStats?.activeCases || 0} active cases</p>
+                    </div>
+                    <ChevronRight size={16} className="text-slate-400 group-hover:text-slate-600 flex-shrink-0" />
+                  </Link>
 
-                    <Link
-                      href="/case-diary"
-                      className="flex items-center px-4 sm:px-6 py-3 sm:py-4 hover:bg-slate-50 transition-colors duration-150 cursor-pointer group"
-                    >
-                      <div className="bg-purple-100 rounded-lg p-2 mr-3 group-hover:bg-purple-200 transition-colors flex-shrink-0">
-                        <BookOpen size={14} className="text-purple-600" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-slate-800">Case Diary</p>
-                        <p className="text-sm text-slate-500">Track activities & notes</p>
-                      </div>
-                      <ChevronRight size={16} className="text-slate-400 group-hover:text-slate-600 flex-shrink-0" />
-                    </Link>
+                  <Link
+                    href="/case-diary"
+                    className="flex items-center px-4 sm:px-6 py-3 sm:py-4 hover:bg-slate-50 transition-colors duration-150 cursor-pointer group"
+                  >
+                    <div className="bg-purple-100 rounded-lg p-2 mr-3 group-hover:bg-purple-200 transition-colors flex-shrink-0">
+                      <BookOpen size={14} className="text-purple-600" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-slate-800">Case Diary</p>
+                      <p className="text-sm text-slate-500">Track activities & notes</p>
+                    </div>
+                    <ChevronRight size={16} className="text-slate-400 group-hover:text-slate-600 flex-shrink-0" />
+                  </Link>
 
-                    <Link
-                      href="/documents"
-                      className="flex items-center px-4 sm:px-6 py-3 sm:py-4 hover:bg-slate-50 transition-colors duration-150 cursor-pointer group"
-                    >
-                      <div className="bg-green-100 rounded-lg p-2 mr-3 group-hover:bg-green-200 transition-colors flex-shrink-0">
-                        <FileText size={14} className="text-green-600" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-slate-800">Documents</p>
-                        <p className="text-sm text-slate-500">Upload & manage files</p>
-                      </div>
-                      <ChevronRight size={16} className="text-slate-400 group-hover:text-slate-600 flex-shrink-0" />
-                    </Link>
+                  <Link
+                    href="/documents"
+                    className="flex items-center px-4 sm:px-6 py-3 sm:py-4 hover:bg-slate-50 transition-colors duration-150 cursor-pointer group"
+                  >
+                    <div className="bg-green-100 rounded-lg p-2 mr-3 group-hover:bg-green-200 transition-colors flex-shrink-0">
+                      <FileText size={14} className="text-green-600" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-slate-800">Documents</p>
+                      <p className="text-sm text-slate-500">Upload & manage files</p>
+                    </div>
+                    <ChevronRight size={16} className="text-slate-400 group-hover:text-slate-600 flex-shrink-0" />
+                  </Link>
 
-                    <Link
-                      href="/team-members"
-                      className="flex items-center px-4 sm:px-6 py-3 sm:py-4 hover:bg-slate-50 transition-colors duration-150 cursor-pointer group"
-                    >
-                      <div className="bg-orange-100 rounded-lg p-2 mr-3 group-hover:bg-orange-200 transition-colors flex-shrink-0">
-                        <Users size={14} className="text-orange-600" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-slate-800">Team Members</p>
-                        <p className="text-sm text-slate-500">Manage your team</p>
-                      </div>
-                      <ChevronRight size={16} className="text-slate-400 group-hover:text-slate-600 flex-shrink-0" />
-                    </Link>
+                  <Link
+                    href="/team-members"
+                    className="flex items-center px-4 sm:px-6 py-3 sm:py-4 hover:bg-slate-50 transition-colors duration-150 cursor-pointer group"
+                  >
+                    <div className="bg-orange-100 rounded-lg p-2 mr-3 group-hover:bg-orange-200 transition-colors flex-shrink-0">
+                      <Users size={14} className="text-orange-600" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-slate-800">Team Members</p>
+                      <p className="text-sm text-slate-500">Manage your team</p>
+                    </div>
+                    <ChevronRight size={16} className="text-slate-400 group-hover:text-slate-600 flex-shrink-0" />
+                  </Link>
 
-                    <Link
-                      href="/todos"
-                      className="flex items-center px-4 sm:px-6 py-3 sm:py-4 hover:bg-slate-50 transition-colors duration-150 cursor-pointer group"
-                    >
-                      <div className="bg-yellow-100 rounded-lg p-2 mr-3 group-hover:bg-yellow-200 transition-colors flex-shrink-0">
-                        <CheckSquare size={14} className="text-yellow-600" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-slate-800">To-dos</p>
-                        <p className="text-sm text-slate-500">Manage tasks & deadlines</p>
-                      </div>
-                      <ChevronRight size={16} className="text-slate-400 group-hover:text-slate-600 flex-shrink-0" />
-                    </Link>
-                  </div>
+                  <Link
+                    href="/todos"
+                    className="flex items-center px-4 sm:px-6 py-3 sm:py-4 hover:bg-slate-50 transition-colors duration-150 cursor-pointer group"
+                  >
+                    <div className="bg-yellow-100 rounded-lg p-2 mr-3 group-hover:bg-yellow-200 transition-colors flex-shrink-0">
+                      <CheckSquare size={14} className="text-yellow-600" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium text-slate-800">To-dos</p>
+                      <p className="text-sm text-slate-500">Manage tasks & deadlines</p>
+                    </div>
+                    <ChevronRight size={16} className="text-slate-400 group-hover:text-slate-600 flex-shrink-0" />
+                  </Link>
                 </CardContent>
               </Card>
             </div>
@@ -907,7 +956,5 @@ const Dashboard = () => {
         </div>
       </div>
     </ProtectedRoute>
-  )
+  );
 }
-
-export default Dashboard

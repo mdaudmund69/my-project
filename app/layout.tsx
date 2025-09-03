@@ -4,9 +4,9 @@ import "./globals.css"
 import { AuthProvider } from "@/contexts/auth-context"
 
 export const metadata: Metadata = {
-  title: "v0 App",
-  description: "Created with v0",
-  generator: "v0.dev",
+  title: "Legal Mentor",
+  description: "Legal Mentor",
+  generator: "Legal Mentor",
 }
 
 export default function RootLayout({

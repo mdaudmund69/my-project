@@ -16,9 +16,19 @@ const ClientSignup = () => {
   const [passwordStrength, setPasswordStrength] = useState("")
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
-  const [loading, setLoading] = useState(false)
   const router = useRouter()
-  const { register } = useAuth()
+  const { register, isAuthenticated, user, loading } = useAuth()
+
+  // Redirect if already authenticated
+  useEffect(() => {
+    if (isAuthenticated && user) {
+      if (user.accountType === "client") {
+        router.push("/chat")
+      } else {
+        router.push("/dashboard")
+      }
+    }
+  }, [isAuthenticated, user, router])
 
   // Password validation functions
   const validatePassword = (pass: string) => {
@@ -59,64 +69,56 @@ const ClientSignup = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setLoading(true)
     setError("")
 
     if (password.length < 8 || password.length > 14) {
       setError("Password must be between 8 and 14 characters")
-      setLoading(false)
       return
     }
 
     if (!/[A-Z]/.test(password)) {
       setError("Password must contain at least one uppercase letter")
-      setLoading(false)
       return
     }
 
     if (!/[a-z]/.test(password)) {
       setError("Password must contain at least one lowercase letter")
-      setLoading(false)
       return
     }
 
     if (!/\d/.test(password)) {
       setError("Password must contain at least one number")
-      setLoading(false)
       return
     }
 
     if (!/[!@#$%^&*(),.?":{}|<>]/.test(password)) {
       setError("Password must contain at least one special character")
-      setLoading(false)
       return
     }
 
     if (password !== confirmPassword) {
       setError("Passwords don't match")
-      setLoading(false)
       return
     }
 
     try {
-      const { success, error: registerError } = await register({
+      const result = await register({
         name,
         email,
         password,
         accountType: "client",
       })
 
-      if (success) {
+      if (result.success) {
+        // Registration successful, redirect will happen via useEffect
         router.push("/chat")
       } else {
-        setError(registerError ?? "Email already in use or registration failed")
+        setError(result.error || "Registration failed")
       }
     } catch (error) {
       console.error("Signup error:", error)
       setError("An error occurred during signup")
     }
-
-    setLoading(false)
   }
 
   const PasswordRequirement = ({ met, text }: { met: boolean; text: string }) => (
