@@ -1,30 +1,73 @@
-# Protected Route Code Review
+# LegalMentor
 
-*Automatically synced with your [v0.dev](https://v0.dev) deployments*
-
-[![Deployed on Vercel](https://img.shields.io/badge/Deployed%20on-Vercel-black?style=for-the-badge&logo=vercel)](https://vercel.com/f2021376068-umtedupks-projects/v0-protected-route-code-review)
-[![Built with v0](https://img.shields.io/badge/Built%20with-v0.dev-black?style=for-the-badge)](https://v0.dev/chat/projects/zS3zLk02mFe)
+A legal-workflow application prototype built with Next.js, TypeScript, FastAPI, and PostgreSQL.
 
 ## Overview
 
-This repository will stay in sync with your deployed chats on [v0.dev](https://v0.dev).
-Any changes you make to your deployed app will be automatically pushed to this repository from [v0.dev](https://v0.dev).
+LegalMentor explores a unified workspace for legal case management, client records, documents, appointments, and a legal-assistant interface. This public repository contains a frontend demonstration and a separate FastAPI backend scaffold.
 
-## Deployment
+## What is included
 
-Your project is live at:
+- Next.js App Router interface for dashboards, cases, clients, documents, calendars, and related workflows.
+- Demo authentication and in-memory mock data in the frontend.
+- A chat interface with simulated replies.
+- FastAPI routes for registration, login, cases, users, and dashboard statistics.
+- SQLAlchemy models for users, cases, documents, activities, and appointments.
 
-**[https://vercel.com/f2021376068-umtedupks-projects/v0-protected-route-code-review](https://vercel.com/f2021376068-umtedupks-projects/v0-protected-route-code-review)**
+## Implementation status
 
-## Build your app
+The frontend currently uses mock data rather than a complete backend integration. The public source does **not** include a BERT/LangChain/ChromaDB retrieval pipeline, a legal-document corpus, or reproducible retrieval/latency benchmarks. Those capabilities should not be inferred from the chat interface.
 
-Continue building your app on:
+## Repository structure
 
-**[https://v0.dev/chat/projects/zS3zLk02mFe](https://v0.dev/chat/projects/zS3zLk02mFe)**
+| Path | Purpose |
+| --- | --- |
+| `app/` | Next.js routes and pages |
+| `components/` | UI components |
+| `contexts/auth-context.tsx` | Demo authentication state |
+| `lib/data-service.ts` | Mock data and service functions |
+| `backend/main.py` | FastAPI routes and database models |
+| `backend/database/init.sql` | Database initialization SQL |
 
-## How It Works
+## Run the frontend
 
-1. Create and modify your project using [v0.dev](https://v0.dev)
-2. Deploy your chats from the v0 interface
-3. Changes are automatically pushed to this repository
-4. Vercel deploys the latest version from this repository
+Requires Node.js and npm.
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://localhost:3000. This runs the demonstration UI; it does not establish a production authentication or RAG service.
+
+## Backend development
+
+The backend expects a PostgreSQL connection through `DATABASE_URL`, and creates tables when imported. Review `backend/main.py` before running it against an existing database.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements.txt
+```
+
+There is a dependency mismatch to resolve before startup: `main.py` imports `jwt`, but the requirements list `python-jose` rather than PyJWT. After addressing dependencies and configuring a development database, the intended entry point is:
+
+```bash
+uvicorn backend.main:app --reload
+```
+
+The intended interactive API documentation is http://localhost:8000/docs.
+
+## Known limitations and next steps
+
+- Replace mock frontend services with API integration.
+- Replace the development JWT signing key, add token expiration, and enforce authentication and authorization on protected routes.
+- Move login credentials out of URL query parameters into a suitable request body/authentication flow.
+- Implement and evaluate retrieval independently before making RAG quality or performance claims.
+- Add automated API tests and document the supported runtime versions.
+
+This is a development prototype, not a production service or a source of legal advice. Setup instructions are derived from the source and have not been verified by running the complete application.
+
+## Development provenance
+
+The frontend was scaffolded with v0 and uses React, Tailwind CSS, and Radix UI components. The repository previously contained deployment-sync boilerplate; this document describes the checked-in implementation.
